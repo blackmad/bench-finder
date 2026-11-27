@@ -135,7 +135,7 @@ else
   echo "== occlusion: skipped (needs Ollama with qwen3.5:9b: 'ollama pull qwen3.5:9b')"
 fi
 step hero_masks   uv run --group detect-extra python -m bench_finder.hero_fade masks
-step hero_fade    uv run python -m bench_finder.hero_fade fade
+# (hero_fade fade is not run: the site shows heroes unfaded)
 
 # --- names and exclusions -----------------------------------------------------------
 step addresses    uv run python -m bench_finder.addresses fetch

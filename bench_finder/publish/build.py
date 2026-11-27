@@ -416,7 +416,8 @@ def _source(img: dict, images_root: Path) -> str:
     if "_source" not in img:
         path = _resolve(img, images_root)
         assert path is not None  # only resolvable images are chosen
-        img["_source"] = str(render_source(path))
+        # Unfaded: the soft fade outside the bench (hero_fade) is off on the site.
+        img["_source"] = str(render_source(path, faded=False))
     return img["_source"]
 
 
