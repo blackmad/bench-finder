@@ -143,6 +143,17 @@ step stops        uv run python -m bench_finder.publish.exclude fetch
 step platforms    uv run python -m bench_finder.publish.exclude fetch-platforms
 step mark_stops   uv run python -m bench_finder.publish.exclude mark-stops
 
+# --- free labels (models trained on Amsterdam's Flash-Lite labels) ---------------------
+# "looks at" from photos + OSM (71% agree with Flash-Lite; only confident answers kept),
+# bench type from photos with OSM's backrest tag deciding; off-street benches named
+# after the park or square they are in. See bench_finder/free_labels.py.
+[ -f data/free_models/type.json ] ||
+  step free_train env BENCH_CITY=amsterdam uv run python -m bench_finder.free_labels train
+step osm_context  uv run python -m bench_finder.osm_context fetch
+step places       uv run python -m bench_finder.addresses places
+step embed        uv run --group detect-extra python -m bench_finder.embed run --bbox utrecht
+step free_labels  uv run python -m bench_finder.free_labels apply
+
 # --- publish locally (never uploads) -------------------------------------------------
 rm -f "$STEPS/publish.done"  # always rebuild the site data from the current db
 step publish      uv run bench-finder publish --bbox utrecht --include-unclassified --out "$OUT"

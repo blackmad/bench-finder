@@ -951,8 +951,10 @@ def publish(
             masks_by_image = _hero_masks(db_path)
             from bench_finder.addresses import address as street_address
             from bench_finder.addresses import load as load_addresses
+            from bench_finder.addresses import load_places
 
             pdok = load_addresses()
+            named_places = load_places()
         imgs, has_hero = chosen[r["id"]]
         entries = []
         for i in imgs:
@@ -971,7 +973,7 @@ def publish(
         )
         # The street the bench is on (PDOK), not the nearest building's (Google).
         on = pdok.get(r["id"])
-        better = street_address(on, short) if on else None
+        better = street_address(on, short, named_places.get(r["id"])) if on else None
         if better and better != short:
             short, street, number = better, better, None
         aimed = next(
