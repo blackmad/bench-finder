@@ -216,7 +216,7 @@ def test_limit_projects_full_size(world):
 def test_capacity_guard():
     assert check_capacity(1, 1) == []
     assert check_capacity(10 * 10**9, 1)
-    assert check_capacity(1, 600_000)
+    assert check_capacity(1, 1_000_000)
 
 
 def test_capacity_guard_trips(world):

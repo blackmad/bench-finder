@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 SCHEMA_VERSION = 1
-GEOJSON_GZ_LIMIT = 500 * 1000
+GEOJSON_GZ_LIMIT = 900 * 1000  # raised 2026-11-27 (was 500 kB; Amsterdam with BGT benches is ~710 kB)
 DEFAULT_BUDGET_BYTES = 9 * 10**9  # under R2's 10 GB free tier
 COORD_DECIMALS = 6
 
