@@ -3,6 +3,10 @@
     uv run python -m bench_finder.dashboard [--log data/gaps.log] [--port 8899]
     open http://localhost:8899
 
+    # scripts/utrecht_local.sh (step markers in data/utrecht_steps, counts in the city box)
+    uv run python -m bench_finder.dashboard --log data/utrecht.log \
+        --script scripts/utrecht_local.sh --steps data/utrecht_steps --city utrecht
+
 Each refresh reads the chain log for the steps (``== name date`` headers), counts
 the running step's progress straight from the database and image folders (the
 log only keeps a tail), and turns the last ~15 minutes of samples into a rate
@@ -24,12 +28,31 @@ from pathlib import Path
 
 DB = "data/benches.db"
 IMAGES = Path("images")
-HEADER = re.compile(r"^== (.+?) (\w{3} \w{3} +\d+ [\d:]+ \w+ \d{4})$")
+HEADER = re.compile(
+    r"^== (.+?) (\w{3} \w{3} +\d+ [\d:]+ \w+ \d{4}|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)$"
+)
+RUN = "==== "  # utrecht_local.sh: a (re)run starts; earlier lines belong to older runs
+BBOX: tuple[float, float, float, float] | None = None  # --city: count only inside it
+STEPS_DIR: Path | None = None  # --steps: <name>.done markers of finished steps
 WINDOW_S = 15 * 60
 # Rough minutes per step, from tonight's sizes (Apple M-series, SAM 3 ~1.8 s and
 # Qwen ~3.6 s per image). Steps not listed get DEFAULT_MIN. A running step with a
 # measured rate uses that instead.
 GUESS_MIN = {
+    # utrecht_local.sh (Utrecht, 2026-11-27: ~4,600 benches)
+    "sam3 verify": 1,
+    "draft publish": 10,
+    "vantage far": 30,
+    "yolo": 10,
+    "occlusion": 1,  # skipped without Ollama
+    "recut": 20,
+    "addresses": 3,
+    "stops": 1,
+    "platforms": 1,
+    "mark stops": 1,
+    "places": 2,
+    "embed": 15,
+    "free labels": 5,
     "vantage": 60,
     "wide": 25,
     "yolo outlines": 60,
@@ -47,7 +70,7 @@ DEFAULT_MIN = 15
 
 
 def guess_s(step: str) -> float:
-    s = step.lower()
+    s = step.lower().replace("_", " ")
     return 60 * next((m for k, m in GUESS_MIN.items() if s.startswith(k)), DEFAULT_MIN)
 
 
@@ -73,7 +96,9 @@ OCC_TODO = """SELECT COUNT(DISTINCT i.id) FROM images i
 
 def counter(step: str) -> tuple[int, int | None] | None:
     """(done, total or None) for a step, by the start of its name."""
-    s = step.lower()
+    s = step.lower().replace("_", " ")
+    if BBOX:
+        return city_counter(s)
     if s.startswith("vantage"):
         f = Path("data/vantage_done.txt")
         done = len(f.read_text().split()) if f.exists() else 0
@@ -135,6 +160,78 @@ def counter(step: str) -> tuple[int, int | None] | None:
     return None
 
 
+def _city_ids() -> set[int]:
+    w, s_, e, n = BBOX  # type: ignore[misc]
+    conn = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+    try:
+        return {
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM bench_candidates WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?",
+                (s_, n, w, e),
+            )
+        }
+    finally:
+        conn.close()
+
+
+def _done_ids(name: str) -> set[int]:
+    f = Path(DB).with_name(name)
+    return {int(x) for x in f.read_text().split()} if f.exists() else set()
+
+
+def city_counter(s: str) -> tuple[int, int | None] | None:
+    """Counters for utrecht_local.sh's steps, inside the city box."""
+    w, s_, e, n = BBOX  # type: ignore[misc]
+    box = "c.lat BETWEEN ? AND ? AND c.lng BETWEEN ? AND ?"
+    args = (s_, n, w, e)
+    if s.startswith("fetch images"):
+        total = _q(f"SELECT COUNT(*) FROM bench_candidates c WHERE {box}", *args)
+        pending = _q(
+            f"SELECT COUNT(*) FROM bench_candidates c WHERE {box} AND c.status='PENDING'",
+            *args,
+        )
+        return total - pending, total
+    if s.startswith(("yolo", "sam3")) and "verify" not in s:
+        from bench_finder.detect_aimed import todo_images
+
+        model = "sam3" if s.startswith("sam3") else "yolo11x-seg"
+        conn = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+        try:
+            left = len(todo_images(conn, BBOX, model))
+        finally:
+            conn.close()
+        done = _q(
+            "SELECT COUNT(DISTINCT d.image_id) FROM detections d JOIN images i ON i.id = d.image_id "
+            f"JOIN bench_candidates c ON c.id = i.bench_candidate_id WHERE d.model_id = ? AND {box}",
+            model,
+            *args,
+        )
+        return done, done + left
+    if s.startswith("vantage far"):
+        return len(_done_ids("vantage_photoless_far80_done.txt") & _city_ids()), None
+    if s.startswith("vantage"):
+        ids = _city_ids()
+        return len(_done_ids("vantage_done.txt") & ids), len(ids)
+    if s.startswith("embed"):
+        from bench_finder.embed import CACHE
+
+        try:
+            import numpy as np
+
+            return len(np.load(CACHE)["ids"]), None
+        except (OSError, KeyError):
+            return None
+    if s.startswith("recentre"):
+        return _files("*.jpg", "centred"), None
+    if s.startswith("hero masks"):
+        try:
+            return _q("SELECT COUNT(*) FROM hero_masks"), None
+        except sqlite3.OperationalError:
+            return None
+    return None
+
+
 samples: dict[str, deque] = {}
 
 
@@ -154,18 +251,30 @@ def parse_log(log: Path) -> tuple[list[tuple[str, datetime, list[str]]], bool]:
     steps: list[tuple[str, datetime, list[str]]] = []
     if not log.exists():
         return steps, False
-    for line in log.read_text(errors="replace").splitlines():
+    lines = log.read_text(errors="replace").splitlines()
+    runs = [k for k, line in enumerate(lines) if line.startswith(RUN)]
+    for line in lines[runs[-1] if runs else 0 :]:
         m = HEADER.match(line)
         if m:
-            when = datetime.strptime(re.sub(" +", " ", m[2]), "%a %b %d %H:%M:%S %Z %Y")
+            when = (
+                datetime.strptime(m[2], "%Y-%m-%d %H:%M:%S")
+                if m[2][0].isdigit()
+                else datetime.strptime(
+                    re.sub(" +", " ", m[2]), "%a %b %d %H:%M:%S %Z %Y"
+                )
+            )
             steps.append((m[1], when, []))
         elif steps:
             steps[-1][2].append(line)
     finished = bool(steps) and steps[-1][0].startswith("done")
+    if STEPS_DIR and steps:  # marker scripts: done when the last step left its marker
+        finished = (STEPS_DIR / f"{steps[-1][0]}.done").exists() and steps[-1][
+            0
+        ] == "publish"
     return steps, finished
 
 
-STEP = re.compile(r'echo "== (.+?) \$\(date\)"')
+STEP = re.compile(r'echo "== (.+?) \$\(date\)"|^\s*step (\w+)\s')
 FUNC = re.compile(r"^(\w+)\(\) *\{")
 
 
@@ -187,7 +296,7 @@ def plan(script: Path) -> list[str]:
         target = cur if cur is not None else main
         step = STEP.search(line)
         if step:
-            target.append(step[1])
+            target.append(step[1] or step[2])
         elif cur is None and line.strip() in funcs:
             target.append("@" + line.strip())
     out: list[str] = []
@@ -262,7 +371,16 @@ def page(log: Path, script: Path) -> str:
             else ""
         )
         rows[run_row] = rows[run_row].replace("{progress}", e(prog))
-    upcoming = [] if finished else planned[len(steps) :]
+    if STEPS_DIR:  # what has no marker and hasn't started in this run
+        seen = {name for name, _, _ in steps}
+        upcoming = [
+            n
+            for n in planned
+            if n not in seen and not (STEPS_DIR / f"{n}.done").exists()
+        ]
+        upcoming = [] if finished else upcoming
+    else:
+        upcoming = [] if finished else planned[len(steps) :]
     t = time.time() + left_s
     for n in upcoming:
         g = guess_s(n)
@@ -300,7 +418,15 @@ def main() -> None:
         "--script", type=Path, help="the chain script (default: the log's .sh)"
     )
     ap.add_argument("--port", type=int, default=8899)
+    ap.add_argument("--steps", type=Path, help="step marker directory (<name>.done)")
+    ap.add_argument("--city", help="count progress only inside this city's box")
     a = ap.parse_args()
+    global BBOX, STEPS_DIR  # noqa: PLW0603 -- set once from the command line
+    STEPS_DIR = a.steps
+    if a.city:
+        from bench_finder.coverage import parse_bbox
+
+        BBOX = parse_bbox(a.city)
 
     class H(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
