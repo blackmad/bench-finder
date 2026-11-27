@@ -86,7 +86,7 @@ done
 
 if [ ! -f "$STEPS/backup.done" ] && [ -f "$DATABASE_PATH" ]; then
   mkdir -p ~/bench_finder_backups
-  cp "$DATABASE_PATH" ~/bench_finder_backups/benches_$(date +%F)_pre_utrecht.db
+  sqlite3 "$DATABASE_PATH" ".backup '$HOME/bench_finder_backups/benches_$(date +%F)_pre_utrecht.db'"  # WAL-safe
   echo "== backup: ~/bench_finder_backups/benches_$(date +%F)_pre_utrecht.db"
   touch "$STEPS/backup.done"
 fi
