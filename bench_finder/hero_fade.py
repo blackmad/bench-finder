@@ -102,7 +102,11 @@ def masks(db: str, images_root: Path, limit: int | None) -> dict:
 
     def yolo_dets(src: Path) -> list:
         res = yolo.predict(
-            str(src), conf=0.05, classes=[13], device=os.getenv("TORCH_DEVICE", "mps"), verbose=False
+            str(src),
+            conf=0.05,
+            classes=[13],
+            device=os.getenv("TORCH_DEVICE", "mps"),
+            verbose=False,
         )[0]
         if res.masks is None:
             return []
@@ -194,12 +198,15 @@ def frame_box(poly: list, recut: bool = False) -> tuple[float, float, float] | N
     return cx, cy, side
 
 
-def focus(poly: list, recut: bool = False) -> tuple[float, float]:
-    """Where the bench's centre lands in the published (framed) hero, 0..1."""
+def focus(
+    poly: list, recut: bool = False, *, framed: bool = True
+) -> tuple[float, float]:
+    """Where the bench's centre lands in the published hero, 0..1: in the
+    ``frame`` crop when ``framed``, else in the image as it is."""
     xs = [p[0] for p in poly]
     ys = [p[1] for p in poly]
     mx, my = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-    fb = frame_box(poly, recut)
+    fb = frame_box(poly, recut) if framed else None
     if fb is None:
         return round(mx, 3), round(my, 3)
     cx, cy, side = fb

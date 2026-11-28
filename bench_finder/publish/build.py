@@ -50,7 +50,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 SCHEMA_VERSION = 1
-GEOJSON_GZ_LIMIT = 900 * 1000  # raised 2026-11-27 (was 500 kB; Amsterdam with BGT benches is ~710 kB)
+GEOJSON_GZ_LIMIT = (
+    900 * 1000
+)  # raised 2026-11-27 (was 500 kB; Amsterdam with BGT benches is ~710 kB)
 DEFAULT_BUDGET_BYTES = 9 * 10**9  # under R2's 10 GB free tier
 COORD_DECIMALS = 6
 
@@ -178,9 +180,13 @@ def _load_rows(
 
     def inside(boxes: list[Box]) -> str:
         params.extend(v for b in boxes for v in (b[0], b[2], b[1], b[3]))
-        return "(" + " OR ".join(
-            ["(c.lng BETWEEN ? AND ? AND c.lat BETWEEN ? AND ?)"] * len(boxes)
-        ) + ")"
+        return (
+            "("
+            + " OR ".join(
+                ["(c.lng BETWEEN ? AND ? AND c.lat BETWEEN ? AND ?)"] * len(boxes)
+            )
+            + ")"
+        )
 
     # Unclassified candidates (an address, no attributes) everywhere, nowhere,
     # or only inside some boxes (a city still on free labels).
@@ -807,14 +813,22 @@ _MEMBER_KEYS = (
 
 OUTLINE_POINTS = 48
 
+# Heroes are published as the whole (centred / hi-res) view, not hero_fade's
+# square ``frame`` crop (see ``_load_images``: render_source(faded=False)), so
+# outlines and focus stay in the source image's own coordinates.
+HEROES_FRAMED = False
 
-def hero_outline(poly: list, recut: bool = False) -> list[list[float]] | None:
+
+def hero_outline(
+    poly: list, recut: bool = False, *, framed: bool = True
+) -> list[list[float]] | None:
     """The SAM 3 mask polygon mapped into the published hero (the ``frame``
-    square crop when there is one, as ``focus`` does), simplified to at most
-    OUTLINE_POINTS points, 3 decimals. None when too little of it is in frame."""
+    square crop when ``framed`` and there is one, as ``focus`` does), simplified
+    to at most OUTLINE_POINTS points, 3 decimals. None when too little of it is
+    in frame."""
     from bench_finder.hero_fade import frame_box
 
-    fb = frame_box(poly, recut)
+    fb = frame_box(poly, recut) if framed else None
     if fb is None:
         pts = [(float(x), float(y)) for x, y in poly]
     else:
@@ -1033,9 +1047,13 @@ def publish(
             "hero_width": hero["width"] if hero else None,
             "hero_height": hero["height"] if hero else None,
             # Where the bench sits in the hero (0..1): the page's crops keep it in view.
-            "hero_focus": list(focus(*hero_poly)) if hero_poly else None,
+            "hero_focus": list(focus(*hero_poly, framed=HEROES_FRAMED))
+            if hero_poly
+            else None,
             # The bench's outline in the hero (0..1 of its width/height), drawn on hover.
-            "hero_outline": hero_outline(*hero_poly) if hero_poly else None,
+            "hero_outline": hero_outline(*hero_poly, framed=HEROES_FRAMED)
+            if hero_poly
+            else None,
             "address": short,
         }
         if isinstance(props["backrest"], int):

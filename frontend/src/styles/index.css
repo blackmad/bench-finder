@@ -1401,7 +1401,7 @@ picture {
 
 /* Homepage feed: recent notes, ratings and public favourites. */
 .feed {
-  margin: 0 0 20px;
+  margin: 0;
   padding: 14px 18px 10px;
   background: var(--color-card);
   box-shadow: var(--shadow-card-lifted);

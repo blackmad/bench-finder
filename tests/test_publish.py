@@ -730,6 +730,22 @@ def test_hero_outline_maps_into_the_frame_and_simplifies():
     assert hero_outline([[0.1, 0.1], [0.2, 0.2]]) is None
 
 
+def test_unframed_hero_keeps_outline_and_focus_in_image_coordinates():
+    # A small bench low in the frame: the square ``frame`` crop would zoom in
+    # and move it, but heroes are published uncropped, so nothing may move.
+    from bench_finder.hero_fade import focus
+    from bench_finder.publish.build import HEROES_FRAMED, hero_outline
+
+    box = [[0.40, 0.80], [0.50, 0.80], [0.50, 0.86], [0.40, 0.86]]
+    assert HEROES_FRAMED is False
+    assert focus(box, framed=False) == (0.45, 0.83)
+    out = hero_outline(box, framed=False)
+    assert out is not None
+    assert min(y for _, y in out) == 0.8 and max(y for _, y in out) == 0.86
+    # The framed mapping does move it (what the site showed: too high).
+    assert focus(box)[1] != 0.83
+
+
 def test_scenic_prefers_standing_back_along_the_facing():
     from bench_finder.scenic import scenic_score
 

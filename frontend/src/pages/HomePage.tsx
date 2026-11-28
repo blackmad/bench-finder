@@ -512,23 +512,18 @@ function RailCount({
       </p>
     )
   }
+  // Unfiltered, the map says how many benches there are; only a filter needs words.
+  if (!isFiltered(filters)) return null
   return (
     <p className="railcount" role="status">
-      {isFiltered(filters) ? (
-        <span className="filtered">
-          <b className="num">{total.toLocaleString("en")}</b> of{" "}
-          <span className="num">{unfiltered.toLocaleString("en")}</span> benches
-          in view: {summary(filters)}.{" "}
-          <button type="button" className="linkbtn" onClick={onClear}>
-            Clear filters
-          </button>
-        </span>
-      ) : (
-        <span>
-          <b className="num">{total.toLocaleString("en")}</b>{" "}
-          {total === 1 ? "bench" : "benches"} in view on the map
-        </span>
-      )}
+      <span className="filtered">
+        <b className="num">{total.toLocaleString("en")}</b> of{" "}
+        <span className="num">{unfiltered.toLocaleString("en")}</span> benches
+        in view: {summary(filters)}.{" "}
+        <button type="button" className="linkbtn" onClick={onClear}>
+          Clear filters
+        </button>
+      </span>
     </p>
   )
 }
