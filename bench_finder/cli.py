@@ -3033,6 +3033,9 @@ def classify_views(
     console.print(f"[green]Saved {ok} image(s)[/green], {failed} failed.")
 
 
+DEFAULT_BUDGET_GB = 11.0  # matches publish.build.DEFAULT_BUDGET_BYTES
+
+
 @app.command("publish")
 def publish_command(
     out: Path = typer.Option(Path("dist-data"), "--out", help="Output directory"),
@@ -3067,7 +3070,7 @@ def publish_command(
         None, "--workers", help="Image process-pool size"
     ),
     budget_gb: float = typer.Option(
-        9.0, "--budget-gb", help="Projected R2 storage budget"
+        DEFAULT_BUDGET_GB, "--budget-gb", help="Projected R2 storage budget"
     ),
     upload: bool = typer.Option(
         False, "--upload", help="Upload to R2 (needs R2_* env vars)"

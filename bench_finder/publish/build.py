@@ -53,7 +53,8 @@ SCHEMA_VERSION = 1
 GEOJSON_GZ_LIMIT = (
     900 * 1000
 )  # raised 2026-11-27 (was 500 kB; Amsterdam with BGT benches is ~710 kB)
-DEFAULT_BUDGET_BYTES = 9 * 10**9  # under R2's 10 GB free tier
+# R2's free tier is 10 GB; past it, $0.015/GB-month. Raised for Utrecht (2026-11-29).
+DEFAULT_BUDGET_BYTES = 11 * 10**9
 COORD_DECIMALS = 6
 
 _WINDS = [
