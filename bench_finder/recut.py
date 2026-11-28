@@ -554,7 +554,10 @@ def main(argv: list[str] | None = None) -> int:
         logger.info(
             "failed image ids: %s", ",".join(str(r.job.image_id) for r in failed)
         )
-    return 1 if failed or missing else 0
+    # A stray image (a panorama gone from the provider) should not stop a
+    # pipeline; a broken run (most renders failing) should.
+    broken = bool(failed) and len(failed) > max(2, 0.05 * len(results))
+    return 1 if broken or missing else 0
 
 
 if __name__ == "__main__":
