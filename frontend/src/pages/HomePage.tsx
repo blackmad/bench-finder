@@ -55,14 +55,14 @@ const sameViewport = (a: Viewport, b: Viewport) =>
   Math.abs(a.lng - b.lng) < 5e-5 &&
   Math.abs(a.z - b.z) < 0.02
 
-// The area the data covers (Amsterdam): the start view only follows the
-// visitor's location when it falls inside, [west, south, east, north].
-const COVERED: [number, number, number, number] = [4.62, 52.26, 5.15, 52.53]
+// The areas the data covers (Amsterdam, Utrecht): the start view only follows
+// the visitor's location when it falls inside one, [west, south, east, north].
+const COVERED: [number, number, number, number][] = [
+  [4.62, 52.26, 5.15, 52.53],
+  [4.96, 52.02, 5.2, 52.15],
+]
 const covered = ([lng, lat]: [number, number]) =>
-  lng >= COVERED[0] &&
-  lng <= COVERED[2] &&
-  lat >= COVERED[1] &&
-  lat <= COVERED[3]
+  COVERED.some(([w, s, e, n]) => lng >= w && lng <= e && lat >= s && lat <= n)
 
 // A visitor who refused their location is not asked again on arrival (the
 // Near me button still asks). Storage can be unavailable; then we just ask.
@@ -432,7 +432,8 @@ export default function HomePage() {
             </p>
           ) : locating === "far" ? (
             <p className="nearme-note" role="status">
-              No benches near you yet: Bench Finder covers Amsterdam for now.
+              No benches near you yet: Bench Finder covers Amsterdam and Utrecht
+              for now.
             </p>
           ) : null}
         </div>

@@ -24,4 +24,10 @@ describe("lede", () => {
       /As recorded by the City of Amsterdam\.$/
     )
   })
+
+  it("keeps OSM's own source tags with OpenStreetMap", () => {
+    expect(lede(bench({ tags: { source: "survey" } }))).toMatch(
+      /As mapped on OpenStreetMap\.$/
+    )
+  })
 })

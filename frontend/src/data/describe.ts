@@ -129,7 +129,7 @@ export function lede(d: BenchDetail): string {
     ? null
     : (d.tags ?? {}).report_id
       ? "Reported by a visitor."
-      : (d.tags ?? {}).source
+      : (d.tags ?? {}).source === "BGT Amsterdam"
         ? "As recorded by the City of Amsterdam."
         : "As mapped on OpenStreetMap."
   return [

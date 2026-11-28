@@ -158,20 +158,39 @@ MOVE_MIN_M = 2.0  # and to be this far off (closer is within the noise)
 MOVE_MAX_ERR_M = 1.0
 
 
+Box = tuple[float, float, float, float]
+Boxes = Box | list[Box]
+
+
+def _boxes(b: Boxes) -> list[Box]:
+    """One box or several, as a list."""
+    return [b] if isinstance(b[0], float | int) else list(b)  # type: ignore[list-item]
+
+
 def _load_rows(
     conn: sqlite3.Connection,
-    include_unclassified: bool,
+    include_unclassified: bool | Boxes,
     limit: int | None,
-    bbox: tuple[float, float, float, float] | None = None,
+    bbox: Boxes | None = None,
 ):
     conn.row_factory = sqlite3.Row
-    where = "a.id IS NOT NULL"
-    if include_unclassified:
-        where = "(a.id IS NOT NULL OR g.id IS NOT NULL)"
     params: list[float] = []
+
+    def inside(boxes: list[Box]) -> str:
+        params.extend(v for b in boxes for v in (b[0], b[2], b[1], b[3]))
+        return "(" + " OR ".join(
+            ["(c.lng BETWEEN ? AND ? AND c.lat BETWEEN ? AND ?)"] * len(boxes)
+        ) + ")"
+
+    # Unclassified candidates (an address, no attributes) everywhere, nowhere,
+    # or only inside some boxes (a city still on free labels).
+    where = "a.id IS NOT NULL"
+    if include_unclassified is True:
+        where = "(a.id IS NOT NULL OR g.id IS NOT NULL)"
+    elif include_unclassified:
+        where = f"(a.id IS NOT NULL OR (g.id IS NOT NULL AND {inside(_boxes(include_unclassified))}))"
     if bbox is not None:
-        where += " AND c.lng BETWEEN ? AND ? AND c.lat BETWEEN ? AND ?"
-        params = [bbox[0], bbox[2], bbox[1], bbox[3]]
+        where += " AND " + inside(_boxes(bbox))
     # Pins the panoramas triangulated elsewhere (bench_finder.triangulate).
     has_moved = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE name = 'bench_positions'"
@@ -733,9 +752,9 @@ def _dir_bytes(root: Path, pattern: str) -> tuple[int, int]:
 def select_images(
     conn: sqlite3.Connection,
     images_root: Path,
-    include_unclassified: bool = False,
+    include_unclassified: bool | Boxes = False,
     limit: int | None = None,
-    bbox: tuple[float, float, float, float] | None = None,
+    bbox: Boxes | None = None,
     gallery_size: int = 4,
 ) -> tuple[list[sqlite3.Row], int, dict[int, tuple[list[dict], bool]]]:
     """(rows, eligible, {bench id: (ordered images, has_hero)}) exactly as published."""
@@ -888,9 +907,9 @@ def publish(
     images_root: str | Path,
     out: str | Path,
     *,
-    include_unclassified: bool = False,
+    include_unclassified: bool | Boxes = False,
     limit: int | None = None,
-    bbox: tuple[float, float, float, float] | None = None,
+    bbox: Boxes | None = None,
     gallery_size: int = 4,
     workers: int | None = None,
     budget_bytes: int = DEFAULT_BUDGET_BYTES,

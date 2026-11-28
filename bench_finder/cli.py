@@ -3049,13 +3049,18 @@ def publish_command(
         "--include-unclassified",
         help="Also publish candidates with an address but no bench_attributes row",
     ),
+    unclassified_in: str | None = typer.Option(
+        None,
+        "--unclassified-in",
+        help="Like --include-unclassified, but only in these cities ('utrecht', 'a+b')",
+    ),
     limit: int | None = typer.Option(
         None, "--limit", help="Publish only the first N benches"
     ),
     bbox: str = typer.Option(
         "amsterdam",
         "--bbox",
-        help="Coverage: a city ('amsterdam', the launch default; 'utrecht'), 'all', or west,south,east,north",
+        help="Coverage: a city ('amsterdam', the launch default; 'utrecht'), cities joined with + ('amsterdam+utrecht'), 'all', or west,south,east,north",
     ),
     gallery_size: int = typer.Option(4, "--gallery-size", help="Max images per bench"),
     workers: int | None = typer.Option(
@@ -3076,10 +3081,14 @@ def publish_command(
     """Build the static data set (AVIF/WebP images, GeoJSON, per-bench JSON, manifest)."""
     from rich.table import Table
 
-    from bench_finder.coverage import parse_bbox
+    from bench_finder.coverage import parse_boxes
     from bench_finder.publish import CapacityError, publish, upload_dir
 
-    box = parse_bbox(bbox)
+    boxes = parse_boxes(bbox)
+    box = None if boxes is None else boxes[0] if len(boxes) == 1 else boxes
+    unclassified = (
+        parse_boxes(unclassified_in) if unclassified_in else include_unclassified
+    )
 
     def fmt(n: float) -> str:
         return f"{n / 1e6:.2f} MB" if n >= 1e5 else f"{n / 1e3:.1f} kB"
@@ -3109,7 +3118,7 @@ def publish_command(
             db,
             images_root,
             out,
-            include_unclassified=include_unclassified,
+            include_unclassified=unclassified or False,
             limit=limit,
             bbox=box,
             gallery_size=gallery_size,

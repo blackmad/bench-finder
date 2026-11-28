@@ -34,6 +34,22 @@ def parse_bbox(value: str) -> tuple[float, float, float, float] | None:
     return (w, s, e, n)
 
 
+Box = tuple[float, float, float, float]
+
+
+def parse_boxes(value: str) -> list[Box] | None:
+    """Like ``parse_bbox``, but cities can be joined: 'amsterdam+utrecht'."""
+    if "+" not in value:
+        box = parse_bbox(value)
+        return None if box is None else [box]
+    out: list[Box] = []
+    for name in value.split("+"):
+        if name not in CITIES:
+            raise ValueError(f"unknown city {name!r}: expected {sorted(CITIES)}")
+        out.append(CITIES[name])
+    return out
+
+
 def city_cache(path: str) -> Path:
     """Amsterdam keeps its original cache names; other cities get a suffix."""
     p = Path(path)
