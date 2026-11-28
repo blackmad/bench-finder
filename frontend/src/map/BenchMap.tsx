@@ -3,6 +3,7 @@ import {
   type ExpressionSpecification,
   type GeoJSONSource,
   Map as MapLibreMap,
+  Marker,
   NavigationControl,
   type SymbolLayerSpecification,
   setWorkerUrl,
@@ -12,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { dataUrl, hasPhoto } from "../data/api"
 import { isKnown, sectorOf } from "../data/facing"
 import type { BenchFeature, ImageUrls } from "../data/types"
+import { useHere } from "../lib/here"
 import { zoomForRadius } from "../lib/nearZoom"
 import type { Viewport } from "../lib/viewport"
 import { markerSprite } from "./markers"
@@ -777,6 +779,30 @@ export default function BenchMap({
       map.jumpTo({ center: [viewport.lng, viewport.lat], zoom: viewport.z })
     }
   }, [ready, viewport])
+
+  // The visitor's own position, once "Near me" has found it: a blue dot.
+  const here = useHere()
+  const hereMarker = useRef<Marker | null>(null)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!ready || !map || !here) return
+    if (!hereMarker.current) {
+      const el = document.createElement("div")
+      el.className = "here-dot"
+      el.setAttribute("role", "img")
+      el.setAttribute("aria-label", "You are here")
+      hereMarker.current = new Marker({ element: el })
+        .setLngLat(here)
+        .addTo(map)
+    } else hereMarker.current.setLngLat(here)
+  }, [ready, here])
+  useEffect(
+    () => () => {
+      hereMarker.current?.remove()
+      hereMarker.current = null
+    },
+    []
+  )
 
   useEffect(() => {
     const map = mapRef.current

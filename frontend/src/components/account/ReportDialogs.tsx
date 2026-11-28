@@ -1,6 +1,7 @@
 import { type FormEvent, lazy, type ReactNode, Suspense, useState } from "react"
 import { api, unwrap, uploadPhoto } from "../../lib/api"
 import { useAuth } from "../../lib/auth"
+import { type PhotoPlace, photoPlace } from "../../lib/exif"
 import { type PanoPick, parseStreetViewLink } from "../../lib/pano"
 import {
   captureImage,
@@ -30,12 +31,21 @@ function ReportShell({
   onClose,
   canSubmit,
   send,
+  photoFirst = false,
+  photoNote,
+  onPhoto,
   children,
 }: {
   title: string
   intro: string
   onClose: () => void
   canSubmit: boolean
+  /** Put the photo picker above the form's own fields. */
+  photoFirst?: boolean
+  /** A line under the photo picker (e.g. what was read from the photo). */
+  photoNote?: ReactNode
+  /** The original file when a photo is picked; undefined when removed. */
+  onPhoto?: (file: File | undefined) => void
   send: (
     photoKey: string | undefined,
     token: string | undefined
@@ -58,6 +68,7 @@ function ReportShell({
       const r = await captureImage({ maxWidth: 1600, maxHeight: 1600 })
       setPhoto(r)
       setPhotoKey(null)
+      onPhoto?.(r.file)
     } catch {
       // cancelled
     }
@@ -100,6 +111,33 @@ function ReportShell({
     }
   }
 
+  const photoBlock = (
+    <div className="stack">
+      <span className="caps">Photo (optional)</span>
+      {photo ? (
+        <div className="photo-pick">
+          <img src={photo.dataUrl} alt="Your attached upload" />
+          <button
+            type="button"
+            className="linkbtn"
+            onClick={() => {
+              setPhoto(null)
+              setPhotoKey(null)
+              onPhoto?.(undefined)
+            }}
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="btn" onClick={pickPhoto}>
+          Add a photo
+        </button>
+      )}
+      {photoNote}
+    </div>
+  )
+
   if (done) {
     return (
       <Modal title={title} onClose={onClose}>
@@ -117,29 +155,9 @@ function ReportShell({
     <Modal title={title} onClose={onClose}>
       <form className="stack" onSubmit={submit}>
         <p className="modal-lede">{intro}</p>
+        {photoFirst ? photoBlock : null}
         {children}
-        <div className="stack">
-          <span className="caps">Photo (optional)</span>
-          {photo ? (
-            <div className="photo-pick">
-              <img src={photo.dataUrl} alt="Your attached upload" />
-              <button
-                type="button"
-                className="linkbtn"
-                onClick={() => {
-                  setPhoto(null)
-                  setPhotoKey(null)
-                }}
-              >
-                Remove
-              </button>
-            </div>
-          ) : (
-            <button type="button" className="btn" onClick={pickPhoto}>
-              Add a photo
-            </button>
-          )}
-        </div>
+        {photoFirst ? null : photoBlock}
         {anonymous ? (
           <div className="stack">
             <Turnstile onToken={setToken} resetKey={resetKey} />
@@ -246,6 +264,10 @@ export function MissingBenchDialog({
   const [accuracy, setAccuracy] = useState<number | undefined>()
   const [note, setNote] = useState("")
   const [locError, setLocError] = useState<string | null>(null)
+  // What the picked photo's EXIF said about where it was taken.
+  const [fromPhoto, setFromPhoto] = useState<
+    PhotoPlace | "none" | "reading" | null
+  >(null)
   const [picking, setPicking] = useState(true)
   const [cityPick, setCityPick] = useState<PanoPick | null>(null)
   const [link, setLink] = useState("")
@@ -276,9 +298,42 @@ export function MissingBenchDialog({
   return (
     <ReportShell
       title="Report a missing bench"
-      intro="Know a bench that is not on the map? Put the pin where it stands."
+      intro="Know a bench that is not on the map? Add a photo of it and we place the pin from where it was taken, or put the pin where it stands."
       onClose={onClose}
       canSubmit={!link.trim() || linked !== null}
+      photoFirst
+      onPhoto={async (file) => {
+        if (!file) {
+          setFromPhoto(null)
+          return
+        }
+        setFromPhoto("reading")
+        const place = await photoPlace(file).catch(() => null)
+        if (!place) {
+          setFromPhoto("none")
+          return
+        }
+        setFromPhoto(place)
+        setPoint({ lat: place.lat, lng: place.lng })
+        setAccuracy(place.accuracy)
+        setLocError(null)
+      }}
+      photoNote={
+        fromPhoto === "none" ? (
+          <p className="form-note" role="status">
+            This photo has no location saved in it (phones often drop it when
+            sharing), so place the pin yourself.
+          </p>
+        ) : fromPhoto && fromPhoto !== "reading" ? (
+          <p className="form-ok" role="status">
+            Pin placed where the photo was taken
+            {fromPhoto.accuracy
+              ? ` (within ${Math.round(fromPhoto.accuracy)} m)`
+              : ""}
+            . Drag it if the bench is a little further on.
+          </p>
+        ) : null
+      }
       send={async (photoKey, turnstileToken) => {
         await unwrap(
           await api.api.reports.missing.$post({

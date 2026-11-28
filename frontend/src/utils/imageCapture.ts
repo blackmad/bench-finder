@@ -8,6 +8,8 @@ export interface ImageCaptureResult {
   size: number
   width: number
   height: number
+  /** The file as picked, before resizing (canvas drops its EXIF). */
+  file?: File
 }
 
 /**
@@ -127,7 +129,7 @@ export function captureImage(
           options.maxHeight,
           options.quality
         )
-        resolve(result)
+        resolve({ ...result, file })
       } catch (error) {
         reject(error)
       }

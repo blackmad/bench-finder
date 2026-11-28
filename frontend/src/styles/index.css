@@ -758,6 +758,19 @@ h1[tabindex="-1"]:focus {
   font-size: 12px;
 }
 
+/* Near me: the visitor's own position on the map. */
+.here-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1a73e8;
+  border: 2.5px solid #fff;
+  box-shadow:
+    0 0 0 6px rgb(26 115 232 / 0.18),
+    0 1px 3px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
 /* Near me */
 .nearme {
   position: absolute;
@@ -1431,6 +1444,36 @@ picture {
   flex: none;
   color: var(--color-ink-2);
   font-size: 12.5px;
+}
+.feed .feedtoggle {
+  all: unset;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.feed .feedtoggle:focus-visible {
+  outline: 2px solid var(--color-airmail);
+  outline-offset: 3px;
+}
+.feed .feedlast {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+.feed .feedchev {
+  margin-left: auto;
+  transition: rotate 0.15s;
+}
+.feed .feedtoggle[aria-expanded="false"] .feedchev {
+  rotate: -90deg;
+}
+.feed:has(.feedtoggle[aria-expanded="false"]) {
+  padding-bottom: 14px;
+}
+.feed:has(.feedtoggle[aria-expanded="false"]) h2 {
+  margin-bottom: 0;
 }
 .feed .feedmore {
   margin-top: 4px;

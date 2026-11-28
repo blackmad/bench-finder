@@ -13,35 +13,72 @@ export function Feed({ onOpen }: { onOpen: (id: number) => void }) {
   const byId = useBenchIndex()
   // Benches the current data no longer has (hidden since) are left out.
   const [more, setMore] = useState(false)
+  // Folded on phones, where the rail sits under the map; open on wider screens.
+  const [open, setOpen] = useState(
+    () =>
+      typeof window === "undefined" ||
+      !window.matchMedia?.("(max-width: 760px)").matches
+  )
   const all = (data?.items ?? []).filter((i) => byId.has(i.benchId))
   const items = all.slice(0, more ? 12 : 4)
   if (!items.length) return null
   return (
     <section className="feed" aria-labelledby="h-feed">
       <h2 id="h-feed" className="caps">
-        Lately on Bench Finder
-      </h2>
-      <ul>
-        {items.map((i) => (
-          <li key={i.key}>
-            <FeedLine
-              item={i}
-              name={headline((byId.get(i.benchId) as BenchFeature).properties)}
-              onOpen={onOpen}
-            />
-            <time dateTime={i.at}>{timeAgo(i.at)}</time>
-          </li>
-        ))}
-      </ul>
-      {all.length > 4 ? (
         <button
           type="button"
-          className="linkbtn feedmore"
-          aria-expanded={more}
-          onClick={() => setMore((m) => !m)}
+          className="feedtoggle"
+          aria-expanded={open}
+          aria-controls="feed-list"
+          onClick={() => setOpen((o) => !o)}
         >
-          {more ? "Less" : "More"}
+          Lately on Bench Finder
+          {open ? null : (
+            <span className="feedlast"> · {timeAgo(items[0].at)}</span>
+          )}
+          <svg
+            viewBox="0 0 12 12"
+            width="10"
+            height="10"
+            aria-hidden="true"
+            className="feedchev"
+          >
+            <path
+              d="M2 4l4 4 4-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+          </svg>
         </button>
+      </h2>
+      {open ? (
+        <>
+          <ul id="feed-list">
+            {items.map((i) => (
+              <li key={i.key}>
+                <FeedLine
+                  item={i}
+                  name={headline(
+                    (byId.get(i.benchId) as BenchFeature).properties
+                  )}
+                  onOpen={onOpen}
+                />
+                <time dateTime={i.at}>{timeAgo(i.at)}</time>
+              </li>
+            ))}
+          </ul>
+          {all.length > 4 ? (
+            <button
+              type="button"
+              className="linkbtn feedmore"
+              aria-expanded={more}
+              onClick={() => setMore((m) => !m)}
+            >
+              {more ? "Less" : "More"}
+            </button>
+          ) : null}
+        </>
       ) : null}
     </section>
   )
