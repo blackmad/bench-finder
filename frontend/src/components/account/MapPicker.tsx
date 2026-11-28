@@ -7,6 +7,7 @@ import {
 } from "maplibre-gl"
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { useEffect, useRef } from "react"
+import { restyle, STYLE_URL } from "../../map/style"
 
 setWorkerUrl(workerUrl)
 
@@ -34,7 +35,7 @@ export default function MapPicker({
     if (!container.current) return
     const map = new MapLibreMap({
       container: container.current,
-      style: "https://tiles.openfreemap.org/styles/positron",
+      style: STYLE_URL,
       center: [initial.current.lng, initial.current.lat],
       zoom: 17,
       attributionControl: { compact: true },
@@ -45,6 +46,7 @@ export default function MapPicker({
       },
     })
     map.addControl(new NavigationControl({ showCompass: false }), "top-right")
+    map.on("load", () => restyle(map))
     const marker = new Marker({ color: "#e23b1e", draggable: true })
       .setLngLat([initial.current.lng, initial.current.lat])
       .addTo(map)
