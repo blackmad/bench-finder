@@ -35,6 +35,10 @@ from bench_finder.labeling import store
 
 MODEL = "gemini-3.1-flash-lite"
 ANNOTATOR = f"{MODEL}@v2"  # v2 = the 8 looks-at categories
+# Free, on this machine via Ollama. Against the Opus oracle on 120 photos
+# (2026-11-29): looks-at 59% vs Flash-Lite's 65%, bench type 87% vs 85%,
+# view relation 20% vs 25%; about 12 s a photo with 2 workers.
+LOCAL_MODEL = "qwen3.5:9b"
 SAM3_MIN, YOLO_MIN = 0.6, 0.25
 
 GATED_SQL = """
@@ -266,7 +270,9 @@ def main() -> None:
     r.add_argument(
         "--heroes", action="store_true", help="only published heroes not yet labelled"
     )
-    r.add_argument("--backend", default="google", help="google | claude")
+    r.add_argument(
+        "--backend", default="google", help="google | claude | local (Ollama, free)"
+    )
     r.add_argument("--model", default=MODEL)
     r.add_argument("--effort", help="Claude effort (low/medium/high)")
     r.add_argument(

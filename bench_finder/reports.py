@@ -37,6 +37,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+from bench_finder.label_views import LOCAL_MODEL
+
 
 DIR = Path("data/reports")
 API = "https://api.data.amsterdam.nl/panorama/panoramas/"
@@ -404,8 +406,8 @@ def conn_path(conn: sqlite3.Connection) -> str:
 def finish(rid: int, db: str = "data/benches.db") -> dict:
     """After the photo steps: what a published bench needs, for this one bench.
 
-    Address (Google, cached), looks-at and seat from the view labeller (about a
-    cent), the water-facing rule, Street View opened along the reporter's line,
+    Address (Google, cached), looks-at and seat from the local view labeller
+    (Ollama, free), the water-facing rule, Street View opened along the reporter's line,
     and a re-centred hero. The facing it ends with is printed to be checked
     against the hero: the labeller's own facings are often wrong (they are not
     published) and only the water rule or a person makes one shown.
@@ -432,9 +434,22 @@ def finish(rid: int, db: str = "data/benches.db") -> dict:
     out["address"] = _address(conn, cid, lat, lng)
     conn.close()
     out["label"] = _run(
-        "bench_finder.label_views", "run", "--bench", str(cid), "--max-usd", "0.05"
+        "bench_finder.label_views",
+        "run",
+        "--bench",
+        str(cid),
+        "--max-usd",
+        "1",
+        "--backend",
+        "local",
+        "--model",
+        LOCAL_MODEL,
+        "--workers",
+        "2",
     )
-    out["fuse"] = _run("bench_finder.label_views", "fuse", "--new-only")
+    out["fuse"] = _run(
+        "bench_finder.label_views", "fuse", "--new-only", "--model", LOCAL_MODEL
+    )
     out["water"] = _run("bench_finder.water_facing", "apply")
     conn = sqlite3.connect(db, timeout=120)
     if not conn.execute(

@@ -1055,7 +1055,9 @@ class LocalViewClassifier(_BaseClassifier):
         max_side: int = 1568,
         think: bool | None = False,
         timeout: float = 600,
+        usage: Usage | None = None,  # accepted for a uniform signature; local is free
     ):
+        self.usage = usage
         self.model = model or os.environ.get(
             "VIEW_CLASSIFIER_LOCAL_MODEL", DEFAULT_LOCAL_MODEL
         )

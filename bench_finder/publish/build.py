@@ -461,6 +461,7 @@ VIEW_ANNOTATORS = (
     "gemini-3.1-flash-lite@v2",  # bench_finder.label_views; best hero picker in the bake-off
     "anthropic/claude-opus",
     "anthropic/",
+    "qwen3.5:9b@v2",  # free local labeller (label_views.LOCAL_MODEL)
 )
 # Where the camera stands relative to the bench. 0 = behind it, seeing what the
 # sitter sees; higher is worse for a hero.
