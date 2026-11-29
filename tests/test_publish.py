@@ -215,7 +215,7 @@ def test_limit_projects_full_size(world):
 
 def test_capacity_guard():
     assert check_capacity(1, 1) == []
-    assert check_capacity(10 * 10**9, 1)
+    assert check_capacity(12 * 10**9, 1)  # over the 11 GB default
     assert check_capacity(1, 1_000_000)
 
 
