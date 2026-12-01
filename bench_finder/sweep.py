@@ -14,6 +14,10 @@ Stages (each cached under ``data/sweep/<area>/``, safe to re-run):
                                                               #  what the YOLO gate loses)
     uv run python -m bench_finder.sweep cluster --area kvv   # rays -> points (2+ panoramas)
     uv run python -m bench_finder.sweep page    --area kvv   # review page: data/sweep/kvv/index.html
+    # look at every point; record each in sweep_review.json (public/resident/business/drop)
+    uv run python -m bench_finder.sweep add     --area kvv   # reviewed points -> candidates (source SWEEP)
+    # the photo steps `add` prints, then:
+    uv run python -m bench_finder.sweep finish  --area kvv   # address, labels, facing, hero
 
 A detection is a ray: from the panorama, along the compass bearing of the box
 centre. Rays from different panoramas that cross within ``INLIER_M`` make a
@@ -41,8 +45,16 @@ AREAS = {
     # Kostverlorenvaart, southern stretch: Postjeswetering / Admiralengracht
     # junction (the owner's missing bench, 52.3645, 4.8578) up to Jan Evertsenstraat.
     "kvv": (4.850, 52.356, 4.868, 52.372),
+    # Da Costaplein (Oud-West): an inland square with seat rings around its trees;
+    # no OSM bench, no BGT bench within 5 km (owner's report, 2026-12-01).
+    "dacosta": (4.8715, 52.3692, 4.8760, 52.3718),
 }
-CHECKS = {"kvv": [("owner: Baarsjesweg 224, behind the quay wall", 52.36447, 4.85772)]}
+CHECKS = {
+    "kvv": [("owner: Baarsjesweg 224, behind the quay wall", 52.36447, 4.85772)],
+    "dacosta": [("owner: Da Costaplein tree-ring seat", 52.37060, 4.87348)],
+}
+# Areas swept only along the water; any other area keeps every panorama in its box.
+WATER_ONLY = {"kvv"}
 API = "https://api.data.amsterdam.nl/panorama/panoramas/"
 UA = {"User-Agent": "bench-finder (sweep)"}
 NEAR_WATER_M = 25.0
@@ -90,7 +102,9 @@ def _water(bbox):
         if p.is_empty or not p.intersects(clip):
             continue
         shapes.append(
-            Polygon([((x - w) * k, (y - s) * M_LAT) for x, y in ring]).buffer(0).boundary
+            Polygon([((x - w) * k, (y - s) * M_LAT) for x, y in ring])
+            .buffer(0)
+            .boundary
         )
     return shapes, STRtree(shapes), (w, s, k)
 
@@ -111,11 +125,15 @@ async def _panos(bbox) -> list[dict]:
     async with aiohttp.ClientSession(headers=UA) as session:
 
         async def one(lat, lng):
-            url = f"{API}?near={lng},{lat}&radius=90&newest_in_range=true&page_size=2000"
+            url = (
+                f"{API}?near={lng},{lat}&radius=90&newest_in_range=true&page_size=2000"
+            )
             async with sem:
                 for attempt in range(4):
                     try:
-                        async with session.get(url, timeout=aiohttp.ClientTimeout(total=90)) as r:
+                        async with session.get(
+                            url, timeout=aiohttp.ClientTimeout(total=90)
+                        ) as r:
                             r.raise_for_status()
                             data = await r.json()
                         break
@@ -142,13 +160,18 @@ def panos(area: str) -> dict:
     from shapely.geometry import Point
 
     bbox = AREAS[area]
-    shapes, tree, (w, s, k) = _water(bbox)
+    w, s = bbox[0], bbox[1]
+    k = _m_lng((bbox[1] + bbox[3]) / 2)
     allp = asyncio.run(_panos(bbox))
-    near = []
-    for p in allp:
-        q = Point((p["lng"] - w) * k, (p["lat"] - s) * M_LAT)
-        if q.distance(shapes[tree.nearest(q)]) <= NEAR_WATER_M:
-            near.append(p)
+    if area in WATER_ONLY:
+        shapes, tree, (w, s, k) = _water(bbox)
+        near = []
+        for p in allp:
+            q = Point((p["lng"] - w) * k, (p["lat"] - s) * M_LAT)
+            if q.distance(shapes[tree.nearest(q)]) <= NEAR_WATER_M:
+                near.append(p)
+    else:
+        near = list(allp)
     # newest per spot
     near.sort(key=lambda p: p["date"], reverse=True)
     kept: list[dict] = []
@@ -174,7 +197,12 @@ def panos(area: str) -> dict:
     years: dict[str, int] = {}
     for p in kept:
         years[p["date"][:4]] = years.get(p["date"][:4], 0) + 1
-    return {"in_box": len(allp), "near_water": len(near), "spots": len(kept), "years": years}
+    return {
+        "in_box": len(allp),
+        "near_water": len(near),
+        "spots": len(kept),
+        "years": years,
+    }
 
 
 # ------------------------------------------------------------------ detection
@@ -220,37 +248,56 @@ def detect(area: str, device: str = "mps", limit: int | None = None) -> dict:
 
     async def run():
         async with aiohttp.ClientSession(headers=UA) as session:
-            nxt = asyncio.ensure_future(
-                _fetch(session, todo[0]["image"], eq / f"{todo[0]['id']}.jpg")
-            ) if todo else None
+            nxt = (
+                asyncio.ensure_future(
+                    _fetch(session, todo[0]["image"], eq / f"{todo[0]['id']}.jpg")
+                )
+                if todo
+                else None
+            )
             for i, p in enumerate(todo):
                 arr = await nxt
                 if i + 1 < len(todo):
                     q = todo[i + 1]
-                    nxt = asyncio.ensure_future(_fetch(session, q["image"], eq / f"{q['id']}.jpg"))
+                    nxt = asyncio.ensure_future(
+                        _fetch(session, q["image"], eq / f"{q['id']}.jpg")
+                    )
                 views = [
                     render_aimed_view(
-                        arr, center_compass_deg=0.0, aim_bearing_deg=h, fov_deg=FOV, out_size=VIEW_PX
+                        arr,
+                        center_compass_deg=0.0,
+                        aim_bearing_deg=h,
+                        fov_deg=FOV,
+                        out_size=VIEW_PX,
                     )
                     for h in HEADINGS
                 ]
-                res = model.predict(views, conf=YOLO_FLOOR, classes=[13], device=device, verbose=False)
+                res = model.predict(
+                    views, conf=YOLO_FLOOR, classes=[13], device=device, verbose=False
+                )
                 dets = []
                 for h, v, r in zip(HEADINGS, views, res, strict=True):
                     stats["views"] += 1
                     boxes = [
-                        (float(b.conf), [round(float(x), 1) for x in b.xyxy[0].tolist()])
+                        (
+                            float(b.conf),
+                            [round(float(x), 1) for x in b.xyxy[0].tolist()],
+                        )
                         for b in r.boxes
                     ]
                     if boxes:
                         stats["hits"] += 1
-                        Image.fromarray(v).save(d / "views" / f"{p['id']}_{h}.jpg", quality=82)
+                        Image.fromarray(v).save(
+                            d / "views" / f"{p['id']}_{h}.jpg", quality=82
+                        )
                         dets.append({"heading": h, "boxes": boxes})
                 with out.open("a") as f:
                     f.write(json.dumps({"pano": p["id"], "dets": dets}) + "\n")
                 if (i + 1) % 100 == 0:
                     rate = (i + 1) / (time.time() - t0)
-                    print(f"{i + 1}/{len(todo)} panos, {rate:.2f}/s, {stats}", flush=True)
+                    print(
+                        f"{i + 1}/{len(todo)} panos, {rate:.2f}/s, {stats}", flush=True
+                    )
 
     asyncio.run(run())
     return stats
@@ -266,7 +313,11 @@ def confirm(area: str, device: str = "mps", sample: float = SAMPLE_ALL) -> dict:
     ps = {p["id"]: p for p in json.loads((d / "panos.json").read_text())}
     yolo = {r["pano"]: r for r in map(json.loads, (d / "yolo.jsonl").open())}
     out = d / "sam3.jsonl"
-    done = {(r["pano"], r["heading"]) for r in map(json.loads, out.open())} if out.exists() else set()
+    done = (
+        {(r["pano"], r["heading"]) for r in map(json.loads, out.open())}
+        if out.exists()
+        else set()
+    )
     rng = random.Random(7)
     audit = {pid for pid in sorted(yolo) if rng.random() < sample}
     jobs = [(pid, x["heading"]) for pid, r in yolo.items() for x in r["dets"]]
@@ -280,14 +331,26 @@ def confirm(area: str, device: str = "mps", sample: float = SAMPLE_ALL) -> dict:
         path = d / "views" / f"{pid}_{h}.jpg"
         if not path.exists():
             arr = np.asarray(Image.open(d / "equirect" / f"{pid}.jpg").convert("RGB"))
-            v = render_aimed_view(arr, center_compass_deg=0.0, aim_bearing_deg=h, fov_deg=FOV, out_size=VIEW_PX)
+            v = render_aimed_view(
+                arr,
+                center_compass_deg=0.0,
+                aim_bearing_deg=h,
+                fov_deg=FOV,
+                out_size=VIEW_PX,
+            )
             Image.fromarray(v).save(path, quality=82)
         dets = [x for x in sam.detect(path) if x.conf >= 0.3]
         rec = {
             "pano": pid,
             "heading": h,
             "audit": pid in audit,
-            "boxes": [(round(x.conf, 3), [round(x.x1, 1), round(x.y1, 1), round(x.x2, 1), round(x.y2, 1)]) for x in dets],
+            "boxes": [
+                (
+                    round(x.conf, 3),
+                    [round(x.x1, 1), round(x.y1, 1), round(x.x2, 1), round(x.y2, 1)],
+                )
+                for x in dets
+            ],
         }
         with out.open("a") as f:
             f.write(json.dumps(rec) + "\n")
@@ -344,7 +407,15 @@ def cluster(area: str, db: str = "data/benches.db") -> dict:
             if c < SAM3_MIN:
                 continue
             rays.append(
-                ((p["lng"] - w) * k, (p["lat"] - s) * M_LAT, _bearing(r["heading"], (x1 + x2) / 2), c, r["pano"], r["heading"], [x1, y1, x2, y2])
+                (
+                    (p["lng"] - w) * k,
+                    (p["lat"] - s) * M_LAT,
+                    _bearing(r["heading"], (x1 + x2) / 2),
+                    c,
+                    r["pano"],
+                    r["heading"],
+                    [x1, y1, x2, y2],
+                )
             )
     # Overlapping views (60° fov every 45°) see the same bench twice: one ray per
     # pano and direction.
@@ -401,7 +472,13 @@ def cluster(area: str, db: str = "data/benches.db") -> dict:
                 "panos": len(by_pano),
                 "conf": round(max(r[3] for r in sees), 3),
                 "views": [
-                    {"pano": r[4], "heading": r[5], "box": r[6], "conf": r[3], "dist": round(math.hypot(r[0] - px, r[1] - py), 1)}
+                    {
+                        "pano": r[4],
+                        "heading": r[5],
+                        "box": r[6],
+                        "conf": r[3],
+                        "dist": round(math.hypot(r[0] - px, r[1] - py), 1),
+                    }
                     for r in sees
                 ],
             }
@@ -419,33 +496,54 @@ def cluster(area: str, db: str = "data/benches.db") -> dict:
         return math.hypot((a - c) * M_LAT, (b - e) * k)
 
     for pt in points:
-        near = min(((metres(pt["lat"], pt["lng"], la, ln), i, src) for i, la, ln, src in known), default=None)
+        near = min(
+            (
+                (metres(pt["lat"], pt["lng"], la, ln), i, src)
+                for i, la, ln, src in known
+            ),
+            default=None,
+        )
         pt["known"] = near[1] if near and near[0] <= KNOWN_M else None
         pt["known_m"] = round(near[0], 1) if near else None
         pt["known_source"] = near[2] if near and near[0] <= KNOWN_M else None
     # recall over known benches near the swept panoramas (within 20 m of one)
     pano_xy = [((p["lat"]), (p["lng"])) for p in ps.values()]
     reachable = [
-        (i, la, ln) for i, la, ln, _ in known
+        (i, la, ln)
+        for i, la, ln, _ in known
         if any(metres(la, ln, a, b) <= 20 for a, b in pano_xy)
     ]
     found = {pt["known"] for pt in points if pt["known"]}
     checks = []
     for label, la, ln in CHECKS.get(area, []):
-        near = min(points, key=lambda pt: metres(pt["lat"], pt["lng"], la, ln), default=None)
+        near = min(
+            points, key=lambda pt: metres(pt["lat"], pt["lng"], la, ln), default=None
+        )
         checks.append(
             {
                 "label": label,
                 "lat": la,
                 "lng": ln,
-                "nearest_m": round(metres(near["lat"], near["lng"], la, ln), 1) if near else None,
+                "nearest_m": round(metres(near["lat"], near["lng"], la, ln), 1)
+                if near
+                else None,
             }
         )
     # the YOLO gate audit: SAM 3 hits in views YOLO did not flag
     flagged = {(pid, x["heading"]) for pid, r in yolo.items() for x in r["dets"]}
     audit = [r for r in sam if r.get("audit")]
-    missed = [r for r in audit if (r["pano"], r["heading"]) not in flagged and any(c >= SAM3_MIN for c, _ in r["boxes"])]
-    caught = [r for r in audit if (r["pano"], r["heading"]) in flagged and any(c >= SAM3_MIN for c, _ in r["boxes"])]
+    missed = [
+        r
+        for r in audit
+        if (r["pano"], r["heading"]) not in flagged
+        and any(c >= SAM3_MIN for c, _ in r["boxes"])
+    ]
+    caught = [
+        r
+        for r in audit
+        if (r["pano"], r["heading"]) in flagged
+        and any(c >= SAM3_MIN for c, _ in r["boxes"])
+    ]
     summary = {
         "panoramas": len(ps),
         "views": len(ps) * len(HEADINGS),
@@ -457,7 +555,10 @@ def cluster(area: str, db: str = "data/benches.db") -> dict:
         "known_points": sum(1 for p in points if p["known"]),
         "known_reachable": len(reachable),
         "known_found": len(found & {i for i, _, _ in reachable}),
-        "gate_audit": {"views_with_sam3_bench": len(missed) + len(caught), "yolo_missed": len(missed)},
+        "gate_audit": {
+            "views_with_sam3_bench": len(missed) + len(caught),
+            "yolo_missed": len(missed),
+        },
         "checks": checks,
     }
     (d / "points.json").write_text(json.dumps({"summary": summary, "points": points}))
@@ -470,10 +571,15 @@ def cluster(area: str, db: str = "data/benches.db") -> dict:
 def page(area: str) -> Path:
     d = area_dir(area)
     data = json.loads((d / "points.json").read_text())
-    pts = sorted(data["points"], key=lambda p: (p["known"] is not None, -p["panos"], -p["conf"]))
+    pts = sorted(
+        data["points"], key=lambda p: (p["known"] is not None, -p["panos"], -p["conf"])
+    )
     for i, p in enumerate(pts):
         p["n"] = i
-    html = PAGE.replace("__DATA__", json.dumps({"summary": data["summary"], "points": pts, "area": area}))
+    html = PAGE.replace(
+        "__DATA__",
+        json.dumps({"summary": data["summary"], "points": pts, "area": area}),
+    )
     out = d / "index.html"
     out.write_text(html)
     return out
@@ -551,9 +657,138 @@ render();
 </script></body></html>"""
 
 
+# ------------------------------------------------------------------ import
+
+REVIEW = Path(__file__).with_name("sweep_review.json")
+REVIEW_MATCH_M = 1.0
+# What the bench page says about who a street bench belongs to (tag "gevelbank").
+OWNERS = {"resident": "resident", "business": "business"}
+
+
+def _reviewed(area: str) -> list[tuple[dict, dict]]:
+    """(point, review) for every clustered point someone has looked at."""
+    pts = json.loads((area_dir(area) / "points.json").read_text())["points"]
+    rev = json.loads(REVIEW.read_text()).get(area, [])
+    out = []
+    for p in pts:
+        k = _m_lng(p["lat"])
+        r = min(
+            rev,
+            key=lambda r: math.hypot(
+                (r["lat"] - p["lat"]) * M_LAT, (r["lng"] - p["lng"]) * k
+            ),
+            default=None,
+        )
+        if (
+            r
+            and math.hypot((r["lat"] - p["lat"]) * M_LAT, (r["lng"] - p["lng"]) * k)
+            <= REVIEW_MATCH_M
+        ):
+            out.append((p, r))
+    return out
+
+
+def _best_view(p: dict) -> tuple[str, float]:
+    """(panorama, bearing to the bench) of the view with the largest box: Street View opens there."""
+    v = max(
+        p["views"],
+        key=lambda v: (v["box"][2] - v["box"][0]) * (v["box"][3] - v["box"][1]),
+    )
+    return v["pano"], round(_bearing(v["heading"], (v["box"][0] + v["box"][2]) / 2), 1)
+
+
+def add(area: str, db: str = "data/benches.db") -> dict:
+    """Reviewed points (not ``drop``, not already known) as candidates, source SWEEP.
+
+    A resident's or business's bench by its own door (Dutch: gevelbank) is on the
+    public street, but placed and kept by them; the tag ``gevelbank`` says whose.
+    """
+    from datetime import UTC, datetime
+
+    pts = json.loads((area_dir(area) / "points.json").read_text())["points"]
+    unreviewed = len(pts) - len(_reviewed(area))
+    if unreviewed:
+        raise SystemExit(
+            f"{unreviewed} points in {area} have no entry in {REVIEW.name}: review them first"
+        )
+    conn = sqlite3.connect(db, timeout=300)
+    now = datetime.now(UTC).isoformat()
+    sid = None
+    stats = {"added": 0, "existing": 0, "dropped": 0, "known": 0}
+    for p, r in _reviewed(area):
+        if r["kind"] == "drop":
+            stats["dropped"] += 1
+            continue
+        if p.get("known"):
+            stats["known"] += 1
+            continue
+        pid = f"sweep/{area}/{p['lat']:.6f},{p['lng']:.6f}"
+        if conn.execute(
+            "SELECT 1 FROM bench_candidates WHERE provider_id = ?", (pid,)
+        ).fetchone():
+            stats["existing"] += 1
+            continue
+        if sid is None:
+            sid = conn.execute(
+                "INSERT INTO searches (query, start_lat, start_lng, search_radius, created_at, status) "
+                "VALUES (?, ?, ?, 0, ?, 'completed')",
+                (f"sweep-{area}", p["lat"], p["lng"], now),
+            ).lastrowid
+        tags = {"amenity": "bench", "source": "panorama sweep", "sweep": area}
+        if r["kind"] in OWNERS:
+            tags["gevelbank"] = OWNERS[r["kind"]]
+        conn.execute(
+            "INSERT INTO bench_candidates (search_id, provider_id, lat, lng, tags, source, "
+            "external_id, confidence, created_at, status) VALUES (?,?,?,?,?, 'SWEEP', ?, ?, ?, 'PENDING')",
+            (sid, pid, p["lat"], p["lng"], json.dumps(tags), pid, p["conf"], now),
+        )
+        stats["added"] += 1
+    conn.commit()
+    conn.close()
+    if sid:
+        stats["next"] = (
+            f"uv run bench-finder fetch-images --search-id {sid}\n"
+            "uv run python -m bench_finder.vantage run\n"
+            "uv run python -m bench_finder.wide_views\n"
+            "uv run python -m bench_finder.detect_aimed --model yolo11x-seg\n"
+            "uv run --group detect-extra python -m bench_finder.detect_aimed --model sam3\n"
+            f"uv run python -m bench_finder.sweep finish --area {area}"
+        )
+    return stats
+
+
+def finish(area: str, db: str = "data/benches.db") -> dict:
+    """After the photo steps: address, labels, facing and hero for each added bench
+    (``reports.finish_candidate``), Street View opened at the sweep's best view."""
+    from bench_finder.reports import finish_candidate
+
+    conn = sqlite3.connect(db)
+    ids = dict(
+        conn.execute(
+            "SELECT provider_id, id FROM bench_candidates WHERE source = 'SWEEP' AND provider_id LIKE ?",
+            (f"sweep/{area}/%",),
+        ).fetchall()
+    )
+    conn.close()
+    out: dict = {"done": [], "failed": {}}
+    for p, _ in _reviewed(area):
+        cid = ids.get(f"sweep/{area}/{p['lat']:.6f},{p['lng']:.6f}")
+        if cid is None:
+            continue
+        try:
+            finish_candidate(cid, db, _best_view(p))
+            out["done"].append(cid)
+        except SystemExit as e:  # no photo with the bench: it stays unpublished
+            out["failed"][cid] = str(e)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("cmd", choices=["panos", "detect", "confirm", "cluster", "page"])
+    ap.add_argument(
+        "cmd",
+        choices=["panos", "detect", "confirm", "cluster", "page", "add", "finish"],
+    )
     ap.add_argument("--area", default="kvv", choices=sorted(AREAS))
     ap.add_argument("--device", default="mps")
     ap.add_argument("--limit", type=int)
@@ -566,6 +801,10 @@ def main() -> None:
         print(confirm(a.area, a.device))
     elif a.cmd == "cluster":
         print(cluster(a.area))
+    elif a.cmd == "add":
+        print(add(a.area))
+    elif a.cmd == "finish":
+        print(json.dumps(finish(a.area), indent=1))
     else:
         print(page(a.area))
 

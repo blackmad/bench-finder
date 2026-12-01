@@ -1,0 +1,300 @@
+{
+ "_doc": "Sweep points checked by eye (bench_finder.sweep add). kind: public | resident (a resident's gevelbank against their own facade) | business (a shop's or cafe's bench by its door) | drop (not a bench, or not on the street).",
+ "dacosta": [
+  {
+   "lat": 52.371394,
+   "lng": 4.871777,
+   "kind": "business"
+  },
+  {
+   "lat": 52.370918,
+   "lng": 4.874569,
+   "kind": "public"
+  },
+  {
+   "lat": 52.369933,
+   "lng": 4.875001,
+   "kind": "public"
+  },
+  {
+   "lat": 52.370641,
+   "lng": 4.873414,
+   "kind": "drop",
+   "note": "ping-pong table"
+  },
+  {
+   "lat": 52.371535,
+   "lng": 4.872462,
+   "kind": "public"
+  },
+  {
+   "lat": 52.371352,
+   "lng": 4.871636,
+   "kind": "business"
+  },
+  {
+   "lat": 52.371435,
+   "lng": 4.871831,
+   "kind": "business"
+  },
+  {
+   "lat": 52.371709,
+   "lng": 4.873209,
+   "kind": "business"
+  },
+  {
+   "lat": 52.370595,
+   "lng": 4.873482,
+   "kind": "public",
+   "note": "tree-ring seat (owner's report)"
+  },
+  {
+   "lat": 52.371625,
+   "lng": 4.872678,
+   "kind": "public"
+  },
+  {
+   "lat": 52.37112,
+   "lng": 4.875964,
+   "kind": "drop",
+   "note": "overexposed, unclear"
+  },
+  {
+   "lat": 52.369516,
+   "lng": 4.87384,
+   "kind": "business"
+  },
+  {
+   "lat": 52.370552,
+   "lng": 4.872891,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.370223,
+   "lng": 4.87151,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.371532,
+   "lng": 4.872422,
+   "kind": "public"
+  },
+  {
+   "lat": 52.370012,
+   "lng": 4.873641,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.369972,
+   "lng": 4.873443,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.371198,
+   "lng": 4.873376,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.369275,
+   "lng": 4.872822,
+   "kind": "business"
+  },
+  {
+   "lat": 52.37146,
+   "lng": 4.872083,
+   "kind": "public"
+  },
+  {
+   "lat": 52.36998,
+   "lng": 4.874184,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.371396,
+   "lng": 4.875836,
+   "kind": "drop",
+   "note": "behind a basement railing"
+  },
+  {
+   "lat": 52.371091,
+   "lng": 4.872411,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.370561,
+   "lng": 4.873744,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.370987,
+   "lng": 4.871571,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.370777,
+   "lng": 4.8723,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.371691,
+   "lng": 4.872718,
+   "kind": "public"
+  },
+  {
+   "lat": 52.370425,
+   "lng": 4.87214,
+   "kind": "drop",
+   "note": "houseboat deck"
+  },
+  {
+   "lat": 52.369432,
+   "lng": 4.874006,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.370742,
+   "lng": 4.873626,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.37068,
+   "lng": 4.873319,
+   "kind": "drop",
+   "note": "too far to tell"
+  },
+  {
+   "lat": 52.370315,
+   "lng": 4.872628,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.371534,
+   "lng": 4.872645,
+   "kind": "public"
+  },
+  {
+   "lat": 52.371689,
+   "lng": 4.873033,
+   "kind": "business"
+  },
+  {
+   "lat": 52.37119,
+   "lng": 4.871549,
+   "kind": "drop",
+   "note": "unclear"
+  },
+  {
+   "lat": 52.370461,
+   "lng": 4.873394,
+   "kind": "drop",
+   "note": "bike rack"
+  },
+  {
+   "lat": 52.371268,
+   "lng": 4.871815,
+   "kind": "drop",
+   "note": "too far to tell"
+  },
+  {
+   "lat": 52.369891,
+   "lng": 4.874436,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.369386,
+   "lng": 4.872035,
+   "kind": "drop",
+   "note": "houseboat deck"
+  },
+  {
+   "lat": 52.369986,
+   "lng": 4.875871,
+   "kind": "drop",
+   "note": "cafe terrace on the water, flare"
+  },
+  {
+   "lat": 52.370536,
+   "lng": 4.872109,
+   "kind": "drop",
+   "note": "private garden"
+  },
+  {
+   "lat": 52.369501,
+   "lng": 4.872123,
+   "kind": "drop",
+   "note": "houseboat deck"
+  },
+  {
+   "lat": 52.370438,
+   "lng": 4.872997,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.369685,
+   "lng": 4.87254,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.369944,
+   "lng": 4.873989,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.370293,
+   "lng": 4.872526,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.369102,
+   "lng": 4.871961,
+   "kind": "drop",
+   "note": "unclear"
+  },
+  {
+   "lat": 52.369377,
+   "lng": 4.874016,
+   "kind": "resident"
+  },
+  {
+   "lat": 52.37178,
+   "lng": 4.872754,
+   "kind": "business"
+  },
+  {
+   "lat": 52.369725,
+   "lng": 4.871842,
+   "kind": "drop",
+   "note": "houseboat deck"
+  },
+  {
+   "lat": 52.369958,
+   "lng": 4.872113,
+   "kind": "drop",
+   "note": "houseboat deck"
+  },
+  {
+   "lat": 52.370481,
+   "lng": 4.873053,
+   "kind": "drop",
+   "note": "person lying down"
+  },
+  {
+   "lat": 52.371561,
+   "lng": 4.872533,
+   "kind": "drop",
+   "note": "crate on a bike"
+  },
+  {
+   "lat": 52.369892,
+   "lng": 4.875924,
+   "kind": "drop",
+   "note": "cafe terrace on the water, flare"
+  },
+  {
+   "lat": 52.370549,
+   "lng": 4.873362,
+   "kind": "public",
+   "note": "second seat on Da Costaplein"
+  }
+ ]
+}

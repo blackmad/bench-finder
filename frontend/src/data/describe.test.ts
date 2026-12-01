@@ -30,4 +30,20 @@ describe("lede", () => {
       /As mapped on OpenStreetMap\.$/
     )
   })
+
+  it("says whose a doorstep bench is", () => {
+    expect(lede(bench({ tags: { gevelbank: "resident" } }))).toContain(
+      "A resident's bench by their front door: on the street, but theirs."
+    )
+    expect(lede(bench({ tags: { gevelbank: "business" } }))).toContain(
+      "by its door: on the street, but theirs."
+    )
+    expect(lede(bench({}))).not.toContain("theirs")
+  })
+
+  it("credits the panorama sweep", () => {
+    expect(lede(bench({ tags: { source: "panorama sweep" } }))).toMatch(
+      /Spotted in the City of Amsterdam's street panoramas\.$/
+    )
+  })
 })

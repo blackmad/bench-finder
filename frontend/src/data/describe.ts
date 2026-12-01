@@ -117,6 +117,22 @@ export function monthYear(ym: string | null | undefined): string | null {
 }
 
 /**
+ * A bench a resident or shop put by their own door (Dutch: gevelbank). It
+ * stands on the public street and anyone may sit, but it is theirs: they
+ * placed it and keep it.
+ */
+export function ownerSentence(d: BenchDetail): string | null {
+  const g = d.tags?.gevelbank
+  if (g === "resident") {
+    return "A resident's bench by their front door: on the street, but theirs."
+  }
+  if (g === "business") {
+    return "A shop's or café's bench by its door: on the street, but theirs."
+  }
+  return null
+}
+
+/**
  * Body + what it looks at + photo date, for the title cards. The compass
  * direction stays out: it means little to a visitor and the facts list has it.
  */
@@ -125,15 +141,19 @@ export function lede(d: BenchDetail): string {
   const date = monthYear(hero?.pano_date)
   const looks = looksAt(d.faces_category) ?? d.faces_text ?? null
   // Without a photo every fact comes from the map data: say whose.
+  const t = d.tags ?? {}
   const source = hero
     ? null
-    : (d.tags ?? {}).report_id
+    : t.report_id
       ? "Reported by a visitor."
-      : (d.tags ?? {}).source === "BGT Amsterdam"
+      : t.source === "BGT Amsterdam"
         ? "As recorded by the City of Amsterdam."
-        : "As mapped on OpenStreetMap."
+        : t.source === "panorama sweep"
+          ? "Spotted in the City of Amsterdam's street panoramas."
+          : "As mapped on OpenStreetMap."
   return [
     bodySentence(d),
+    ownerSentence(d),
     looks ? `${looks.replace(/\.$/, "")}.` : null,
     date ? `Photographed ${date}.` : null,
     source,

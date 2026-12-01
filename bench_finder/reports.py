@@ -404,22 +404,45 @@ def conn_path(conn: sqlite3.Connection) -> str:
 
 
 def finish(rid: int, db: str = "data/benches.db") -> dict:
+    """After the photo steps: what a published bench needs, for this report's bench.
+
+    Street View opens where the reporter pointed (their panorama and line)."""
+    conn = sqlite3.connect(db)
+    row = conn.execute(
+        "SELECT id FROM bench_candidates WHERE source = 'REPORT' AND external_id = ?",
+        (str(rid),),
+    ).fetchone()
+    conn.close()
+    if not row:
+        raise SystemExit(f"report {rid} has no candidate yet: run add first")
+    rep = next(
+        (r for r in json.loads((DIR / "missing.json").read_text()) if r["id"] == rid),
+        None,
+    )
+    loc = json.loads((DIR / "located.json").read_text()).get(str(rid), {})
+    embed = None
+    if rep and rep.get("pano_source") == "amsterdam" and rep.get("pano_id"):
+        fix = (loc.get("reported_view") or {}).get("heading_fix", 0.0)
+        embed = (rep["pano_id"], round((rep["pano_heading"] + fix) % 360, 1))
+    return finish_candidate(row[0], db, embed)
+
+
+def finish_candidate(
+    cid: int, db: str = "data/benches.db", embed: tuple[str, float] | None = None
+) -> dict:
     """After the photo steps: what a published bench needs, for this one bench.
 
     Address (Google, cached), looks-at and seat from the local view labeller
     (Ollama, free), the water-facing rule, Street View opened along the reporter's line,
-    and a re-centred hero. The facing it ends with is printed to be checked
+    and a re-centred hero. ``embed`` is the (Amsterdam panorama, heading) that
+    Street View opens at. The facing it ends with is printed to be checked
     against the hero: the labeller's own facings are often wrong (they are not
     published) and only the water rule or a person makes one shown.
     """
     conn = sqlite3.connect(db, timeout=120)
-    row = conn.execute(
-        "SELECT id, lat, lng FROM bench_candidates WHERE source = 'REPORT' AND external_id = ?",
-        (str(rid),),
+    lat, lng = conn.execute(
+        "SELECT lat, lng FROM bench_candidates WHERE id = ?", (cid,)
     ).fetchone()
-    if not row:
-        raise SystemExit(f"report {rid} has no candidate yet: run add first")
-    cid, lat, lng = row
     photos = conn.execute(
         "SELECT count(DISTINCT i.id) FROM images i JOIN detections d ON d.image_id = i.id "
         "JOIN detection_items di ON di.detection_id = d.id AND di.is_target = 1 "
@@ -458,21 +481,13 @@ def finish(rid: int, db: str = "data/benches.db") -> dict:
         raise SystemExit(
             f"bench {cid}: labelling wrote no attributes (see label output)"
         )
-    # Street View opens where the reporter pointed (their panorama and line).
-    rep = next(
-        (r for r in json.loads((DIR / "missing.json").read_text()) if r["id"] == rid),
-        None,
-    )
-    loc = json.loads((DIR / "located.json").read_text()).get(str(rid), {})
-    if rep and rep.get("pano_source") == "amsterdam" and rep.get("pano_id"):
-        fix = (loc.get("reported_view") or {}).get("heading_fix", 0.0)
-        heading = round((rep["pano_heading"] + fix) % 360, 1)
+    if embed:
         conn.execute(
             "UPDATE bench_attributes SET embed_pano_id = ?, embed_heading_deg = ? "
             "WHERE bench_candidate_id = ?",
-            (rep["pano_id"], heading, cid),
+            (embed[0], embed[1], cid),
         )
-        out["street_view"] = {"pano": rep["pano_id"], "heading": heading}
+        out["street_view"] = {"pano": embed[0], "heading": embed[1]}
     conn.commit()
     conn.close()
     out["recentre"] = _run("bench_finder.recentre", "run", "--bench", str(cid))
