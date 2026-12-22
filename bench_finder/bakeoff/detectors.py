@@ -363,6 +363,7 @@ class Sam3Detector(Detector):
 MODELS: dict[str, Detector] = {
     "yolo11n-seg": UltralyticsDetector("yolo11n-seg", "yolo11n-seg.pt"),
     "yolo11x-seg": UltralyticsDetector("yolo11x-seg", "yolo11x-seg.pt"),
+    "yolo26x-seg": UltralyticsDetector("yolo26x-seg", "yolo26x-seg.pt"),
     "yoloe": UltralyticsDetector("yoloe", "yoloe-11l-seg.pt", kind="yoloe"),
     "yolo-world": UltralyticsDetector("yolo-world", "yolov8x-worldv2.pt", kind="world"),
     "gdino": HFDetector("gdino", "IDEA-Research/grounding-dino-base", kind="gdino"),
@@ -371,6 +372,8 @@ MODELS: dict[str, Detector] = {
     ),
     "owlv2": HFDetector("owlv2", "google/owlv2-base-patch16-ensemble", kind="owlv2"),
     "sam3": Sam3Detector("sam3", "sam3.pt"),
+    # Gated separately on Hugging Face (facebook/sam3.1).
+    "sam3.1": Sam3Detector("sam3.1", "sam3.1_multiplex.pt"),
 }
 
 

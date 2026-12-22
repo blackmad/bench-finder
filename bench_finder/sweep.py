@@ -62,7 +62,11 @@ SPOT_M = 4.0  # one panorama per spot (newest)
 HEADINGS = [0, 45, 90, 135, 180, 225, 270, 315]
 FOV = 60.0
 VIEW_PX = 1024
-YOLO_FLOOR = 0.10
+# The gate before SAM 3. On 36 real-bench views from the Da Costa sweep, yolo26x-seg at
+# 0.02 found 30 and yolo11x-seg at 0.10 (the old gate) 21; it flags about twice as many
+# views for SAM 3 (bench_finder.bakeoff.gate measures this).
+GATE_WEIGHTS = "yolo26x-seg.pt"
+YOLO_FLOOR = 0.02
 SAM3_MIN = 0.5
 SAMPLE_ALL = 0.10  # share of panoramas whose every view SAM 3 checks (gate audit)
 MAX_RANGE_M = 30.0
@@ -240,9 +244,16 @@ def detect(area: str, device: str = "mps", limit: int | None = None) -> dict:
     eq.mkdir(exist_ok=True)
     ps = json.loads((d / "panos.json").read_text())
     out = d / "yolo.jsonl"
-    done = {json.loads(line)["pano"] for line in out.open()} if out.exists() else set()
+    rows = [json.loads(line) for line in out.open()] if out.exists() else []
+    old = {r.get("gate", "yolo11x-seg.pt") for r in rows} - {GATE_WEIGHTS}
+    if old:
+        raise SystemExit(
+            f"{out} was made with {', '.join(sorted(old))}: move it away to sweep {area} "
+            f"again with {GATE_WEIGHTS}"
+        )
+    done = {r["pano"] for r in rows}
     todo = [p for p in ps if p["id"] not in done][:limit]
-    model = YOLO("models/yolo11x-seg.pt")
+    model = YOLO(f"models/{GATE_WEIGHTS}")
     stats = {"panos": len(todo), "views": 0, "hits": 0}
     t0 = time.time()
 
@@ -292,7 +303,12 @@ def detect(area: str, device: str = "mps", limit: int | None = None) -> dict:
                         )
                         dets.append({"heading": h, "boxes": boxes})
                 with out.open("a") as f:
-                    f.write(json.dumps({"pano": p["id"], "dets": dets}) + "\n")
+                    f.write(
+                        json.dumps(
+                            {"pano": p["id"], "gate": GATE_WEIGHTS, "dets": dets}
+                        )
+                        + "\n"
+                    )
                 if (i + 1) % 100 == 0:
                     rate = (i + 1) / (time.time() - t0)
                     print(
