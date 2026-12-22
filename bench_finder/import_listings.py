@@ -7,8 +7,11 @@ on one day.
      "listings": [{"external_id": "42", "lat": 52.37, "lng": 4.89,
                    "url": "https://...", "name": "...", "raw": {...}}]}
 
-``url``, ``name`` and ``raw`` (the record as the map gave it) are optional. A listing
-within ``DEDUPE_M`` of a known candidate is merged into the nearest one; the others
+``url``, ``name``, ``raw`` (the record as the map gave it) and ``tags`` (OSM-style, added
+to the candidate's own) are optional. A snapshot whose positions are better than most can
+set a smaller ``dedupe_m``, so that a bench next to a known one is not merged into it.
+
+A listing within ``dedupe_m`` (default ``DEDUPE_M``) of a known candidate is merged into the nearest one; the others
 become ``bench_candidates`` rows, pending, under one new search. Either way the listing
 gets a ``bench_candidate_sources`` row, so every bench keeps all the maps that list it.
 Re-running a snapshot adds nothing.
@@ -48,8 +51,10 @@ class _Nearby:
     def add(self, cid: int, lat: float, lng: float) -> None:
         self.grid[_cell(lat, lng)].append((cid, lat, lng))
 
-    def nearest(self, lat: float, lng: float) -> tuple[int, float] | None:
-        """(candidate id, metres) of the closest one within DEDUPE_M."""
+    def nearest(
+        self, lat: float, lng: float, within: float
+    ) -> tuple[int, float] | None:
+        """(candidate id, metres) of the closest one nearer than ``within``."""
         y, x = _cell(lat, lng)
         found = [
             (metres((lat, lng), (plat, plng)), cid)
@@ -60,7 +65,7 @@ class _Nearby:
         if not found:
             return None
         d, cid = min(found)
-        return (cid, d) if d < DEDUPE_M else None
+        return (cid, d) if d < within else None
 
 
 def run(
@@ -77,6 +82,9 @@ def run(
         .isoformat(sep=" ")
     )
     listings = snapshot["listings"]
+    within = snapshot.get("dedupe_m", DEDUPE_M)
+    if not 0 < within <= DEDUPE_M:  # the grid only holds neighbours this close
+        raise ValueError(f"dedupe_m must be above 0 and at most {DEDUPE_M}")
     ids = [str(x["external_id"]) for x in listings]
     if len(set(ids)) != len(ids):
         raise ValueError("snapshot repeats an external_id")
@@ -106,7 +114,7 @@ def run(
         created = merged = 0
         for x in todo:
             lat, lng, ext = x["lat"], x["lng"], str(x["external_id"])
-            hit = nearby.nearest(lat, lng)
+            hit = nearby.nearest(lat, lng, within)
             if hit:
                 cid, dist = hit
                 merged += 1
@@ -126,7 +134,13 @@ def run(
                         f"{source.lower()}_{ext}",
                         lat,
                         lng,
-                        json.dumps({"amenity": "bench", "source": source_url}),
+                        json.dumps(
+                            {
+                                **x.get("tags", {}),
+                                "amenity": "bench",
+                                "source": source_url,
+                            }
+                        ),
                         source,
                         ext,
                         now,
