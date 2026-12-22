@@ -1,6 +1,7 @@
 """Import benches scraped from another map, with where each one came from.
 
-The input is a snapshot: a JSON file holding what one map listed on one day.
+The input is a snapshot (``bench_finder.scrape_maps`` writes them): what one map listed
+on one day.
 
     {"source": "DE_BUURT", "source_url": "https://...", "retrieved_at": "2026-12-22T13:00:00+00:00",
      "listings": [{"external_id": "42", "lat": 52.37, "lng": 4.89,

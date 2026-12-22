@@ -51,7 +51,7 @@ Indexed: `search_id`, `(lat, lng)`, `source`, `external_id`, `status`, `provider
 
 ### bench_candidate_sources
 
-Provenance of scraped benches: one row per listing on an outside map, written by `bench_finder.import_listings`. A listing that matched a known bench has a row too, so a bench keeps every map that lists it. Candidates from OSM, BGT and reports carry their origin in `bench_candidates.source` and `external_id` only.
+Provenance of scraped benches: one row per listing on an outside map, written by `bench_finder.import_listings` from a snapshot that `bench_finder.scrape_maps` saves. A listing that matched a known bench has a row too, so a bench keeps every map that lists it. Candidates from OSM, BGT and reports carry their origin in `bench_candidates.source` and `external_id` only.
 
 Columns: `id`, `bench_candidate_id` → bench_candidates, `source`, `external_id` (the listing's id on that map), `source_url` (the map), `listing_url` (the listing's own page), `name`, `lat`, `lng` (as listed), `distance_m` (from the candidate when imported), `created_candidate` (false: merged into a known bench), `raw` (JSON, the record as the map gave it), `retrieved_at`, `imported_at`.
 
