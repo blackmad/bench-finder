@@ -227,6 +227,15 @@ def excluded() -> dict[str, set[int]]:
     return {m: {b for b, v in marks.items() if m in v} for m in HIDE}
 
 
+def approved_ids(folder: Path = APPROVED) -> set[int]:
+    """Candidates from outside maps that passed a check, their position included."""
+    return {
+        int(i)
+        for f in (folder.glob("*.json") if folder.exists() else [])
+        for i in json.loads(f.read_text())["approved"]
+    }
+
+
 def held(conn: sqlite3.Connection, folder: Path = APPROVED) -> set[int]:
     """Candidates that came from an outside map and aren't approved yet."""
     if not conn.execute(
@@ -240,12 +249,7 @@ def held(conn: sqlite3.Connection, folder: Path = APPROVED) -> set[int]:
             "WHERE created_candidate = 1"
         )
     }
-    approved = {
-        int(i)
-        for f in (folder.glob("*.json") if folder.exists() else [])
-        for i in json.loads(f.read_text())["approved"]
-    }
-    return listed - approved
+    return listed - approved_ids(folder)
 
 
 def mark_stops(db: str = "data/benches.db") -> dict[str, int]:

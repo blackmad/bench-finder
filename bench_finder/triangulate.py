@@ -10,6 +10,10 @@ Robust: every pair of rays at least ``MIN_SPREAD_DEG`` apart proposes a point;
 the point that the most rays pass within ``INLIER_M`` of wins (rows of benches
 give competing points), then a weighted least-squares fit on its inliers.
 
+Approved candidates (``data/approved``) are left where they are: their position was
+confirmed by eye, sometimes from photos that never went through SAM 3, and the rays
+alone moved some of them onto another object (13892 by 8.7 m).
+
     uv run python -m bench_finder.triangulate measure            # dry run, stats
     uv run python -m bench_finder.triangulate apply              # bench_positions table
 """
@@ -26,6 +30,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import numpy as np
+
+from bench_finder.publish.exclude import approved_ids
 
 
 M_PER_DEG_LAT = 111_320.0
@@ -200,7 +206,8 @@ def measure(db: str) -> dict:
     return stats
 
 
-def apply(db: str) -> dict:
+def apply(db: str, approved: set[int] | None = None) -> dict:
+    keep = approved_ids() if approved is None else approved
     pins, rays = load_rays(db)
     conn = sqlite3.connect(db, timeout=120)
     conn.execute("DROP TABLE IF EXISTS bench_positions")  # derived; rebuilt whole
@@ -212,6 +219,8 @@ def apply(db: str) -> dict:
     now = datetime.now(UTC).isoformat()
     n = 0
     for bid, rs in rays.items():
+        if bid in keep:
+            continue
         s = solve(rs)
         if not s:
             continue
