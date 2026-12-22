@@ -28,6 +28,8 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+from bench_finder.memory_guard import LIMIT_GB, Guard, footprint_gb
+
 
 TEST_AREA = "dacosta"
 TEST_PAD_DEG = 0.0015  # keep training photos at least ~100 m from the test area
@@ -165,11 +167,13 @@ def label(
         def run(p):
             return [(x.conf, [x.x1, x.y1, x.x2, x.y2]) for x in det.detect(p)]
 
+    guard = Guard()
     with f.open("a") as fh:
         for i, p in enumerate(todo, 1):
             boxes = [(round(c, 4), [round(v, 1) for v in b]) for c, b in run(p)]
             fh.write(json.dumps({"view": p.stem, "boxes": boxes}) + "\n")
             fh.flush()
+            guard.check()
             if i % 100 == 0:
                 print(
                     f"{i}/{len(todo)}, {(time.time() - t0) / i:.2f} s/view", flush=True
@@ -265,17 +269,43 @@ def export(
     return dict(n)
 
 
-def train(out: Path, weights: str, epochs: int, batch: int, imgsz: int, device: str):
+def _stop_if_large(_trainer) -> None:
+    used = footprint_gb()
+    if used > LIMIT_GB:
+        raise SystemExit(
+            f"training is using {used:.1f} GB (limit {LIMIT_GB:g} GB): stopped; "
+            "continue from the last finished epoch with --resume"
+        )
+
+
+def train(
+    out: Path,
+    weights: str,
+    epochs: int,
+    batch: int,
+    imgsz: int,
+    device: str,
+    resume: bool = False,
+) -> None:
     from ultralytics import YOLO
 
-    YOLO(weights).train(
+    name = f"{Path(weights).stem}-bench"
+    if resume:
+        model = YOLO(str(out / "runs" / name / "weights" / "last.pt"))
+        model.add_callback("on_train_batch_end", _stop_if_large)
+        model.train(resume=True)
+        return
+    model = YOLO(weights)
+    model.add_callback("on_train_batch_end", _stop_if_large)
+    model.train(
         data=str(out / "dataset" / "data.yaml"),
         epochs=epochs,
         batch=batch,
         imgsz=imgsz,
         device=device,
         project=str(out.resolve() / "runs"),
-        name=f"{Path(weights).stem}-bench",
+        name=name,
+        workers=2,
         exist_ok=True,
         single_cls=True,
         scale=0.7,  # sweep benches are smaller than the aimed photos'
@@ -311,10 +341,11 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=5000)
     ap.add_argument("--weights", default="models/yolo26m.pt")
     ap.add_argument("--epochs", type=int, default=8)
-    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--device", default="mps")
     ap.add_argument("--truth", type=Path)
+    ap.add_argument("--resume", action="store_true", help="continue training")
     a = ap.parse_args()
     if a.cmd == "views":
         print(views(a.out, a.area, a.panos, a.sweep_root))
@@ -323,7 +354,7 @@ def main() -> None:
     elif a.cmd == "export":
         print(export(a.out, a.db, a.images_root, a.area, a.limit))
     elif a.cmd == "train":
-        train(a.out, a.weights, a.epochs, a.batch, a.imgsz, a.device)
+        train(a.out, a.weights, a.epochs, a.batch, a.imgsz, a.device, a.resume)
     else:
         if not a.truth:
             ap.error("score needs --truth")

@@ -43,6 +43,7 @@ import numpy as np
 from PIL import Image
 
 from bench_finder import pano_cache
+from bench_finder.memory_guard import Guard
 
 AREAS = {
     # Kostverlorenvaart, southern stretch: Postjeswetering / Admiralengracht
@@ -357,6 +358,7 @@ def confirm(area: str, device: str = "mps", sample: float = SAMPLE_ALL) -> dict:
     jobs = sorted(set(jobs) - done)
     sam = MODELS["sam3"]
     sam.load(Path("models"), device)
+    guard = Guard()
     t0 = time.time()
     n = 0
     for pid, h in jobs:
@@ -386,6 +388,7 @@ def confirm(area: str, device: str = "mps", sample: float = SAMPLE_ALL) -> dict:
         }
         with out.open("a") as f:
             f.write(json.dumps(rec) + "\n")
+        guard.check()
         n += 1
         if n % 200 == 0:
             print(f"{n}/{len(jobs)} views, {n / (time.time() - t0):.2f}/s", flush=True)
