@@ -1,5 +1,6 @@
 """Scraped listings keep their provenance, whether they add a bench or match one."""
 
+import json
 import sqlite3
 
 import pytest
@@ -112,3 +113,25 @@ def test_migration_matches_the_model(db, tmp_path):
     old.executescript((DEFAULT_DIR / "004_candidate_provenance.sql").read_text())
     info = "SELECT name, \"notnull\" FROM pragma_table_info('bench_candidate_sources')"
     assert old.execute(info).fetchall() == _rows(db, info)
+
+
+def test_a_smaller_dedupe_distance_keeps_neighbours_apart(db):
+    # 'a' is about 5 m from the OSM bench, 'b' about 1 m
+    snap = _snapshot(("a", 52.37005, 4.9), ("b", 52.37001, 4.9))
+    snap["dedupe_m"] = 3
+    snap["listings"][0]["tags"] = {"name": "Klimaatbankje"}
+    got = run(db, snap, AMSTERDAM)
+    assert (got["new"], got["merged"]) == (1, 1)
+    ((tags,),) = _rows(
+        db, "SELECT tags FROM bench_candidates WHERE provider_id='de_buurt_a'"
+    )
+    assert json.loads(tags) == {
+        "name": "Klimaatbankje",
+        "amenity": "bench",
+        "source": "https://example.org/map",
+    }
+
+
+def test_dedupe_distance_cannot_exceed_the_default(db):
+    with pytest.raises(ValueError, match="dedupe_m"):
+        run(db, {**_snapshot(("a", 52.37, 4.9)), "dedupe_m": 50}, AMSTERDAM)
