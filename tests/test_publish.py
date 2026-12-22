@@ -16,6 +16,7 @@ from bench_finder.publish.build import (
     target_gate,
     view_label,
 )
+from bench_finder.publish.exclude import held
 from bench_finder.publish.images import (
     hires_path,
     process_image,
@@ -754,3 +755,31 @@ def test_scenic_prefers_standing_back_along_the_facing():
     assert back_along < close_behind
     assert scenic_score(10, 15, 2025) < scenic_score(80, 15, 2025)
     assert scenic_score(10, 15, 2025) < scenic_score(10, 60, 2025)
+
+
+def test_candidates_from_outside_maps_are_held_until_approved(tmp_path):
+    db = str(tmp_path / "h.db")
+    migrate(db)
+    c = sqlite3.connect(db)
+    # 1 came from a listing; 2 was known before and only gained one
+    for cid, created in ((1, 1), (2, 0)):
+        c.execute(
+            "INSERT INTO bench_candidate_sources (bench_candidate_id, source, external_id, "
+            "source_url, lat, lng, distance_m, created_candidate, retrieved_at, imported_at) "
+            "VALUES (?, 'MAPILLARY', ?, 'u', 52, 4, 0, ?, '2026-01-01', '2026-01-01')",
+            (cid, str(cid), created),
+        )
+    folder = tmp_path / "approved"
+    assert held(c, folder) == {1}
+    folder.mkdir()
+    (folder / "x.json").write_text('{"source": "test", "approved": [1]}')
+    assert held(c, folder) == set()
+
+
+def test_publish_leaves_out_held_candidates(world, monkeypatch):
+    from bench_finder.publish import build
+
+    monkeypatch.setattr(build, "held", lambda conn: {1})
+    conn = sqlite3.connect(world[0])
+    rows, _ = build._load_rows(conn, True, None)
+    assert [r["id"] for r in rows] == [2, 3]

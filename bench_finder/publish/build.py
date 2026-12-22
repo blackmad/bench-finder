@@ -32,6 +32,7 @@ from bench_finder.coverage import (  # noqa: F401
 )
 from bench_finder.publish.exclude import (
     excluded,
+    held,
     picked_images,
     underground_images,
     vetoed_images,
@@ -229,7 +230,7 @@ def _load_rows(
         ORDER BY c.id
     """
     rows = conn.execute(sql, params).fetchall()
-    out = excluded()
+    out = {**excluded(), "not approved": held(conn)}
     drop = set().union(*out.values())
     rows = [r for r in rows if r["id"] not in drop]
     print({k: len(v) for k, v in out.items()} | {"excluded": len(drop)})

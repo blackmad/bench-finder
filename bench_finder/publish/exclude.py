@@ -10,6 +10,10 @@ bench whose latest marks include "no bench" or "bus stop" is hidden.
 ``mark-stops`` records benches within ``STOP_M`` of a stop as "bus stop" in
 ``data/feedback/bus_stops.json`` (hidden while the owner decides what to do with
 them; delete an id there to bring it back).
+
+Candidates that ``import_listings`` created from an outside map are held back until
+they pass a check: only the ids listed in ``data/approved/*.json``
+(``{"source": "...", "approved": [id, ...]}``) are published.
 """
 
 from __future__ import annotations
@@ -24,9 +28,11 @@ from bench_finder.coverage import CITY, COVERAGE_BBOX, city_cache
 
 
 if TYPE_CHECKING:
+    import sqlite3
     from pathlib import Path
 
 
+APPROVED = city_cache("data/feedback").parent / "approved"  # every city shares it
 STOPS = city_cache("data/osm/stops.json")
 FEEDBACK = city_cache("data/feedback")  # marks are keyed by bench id
 STOP_M = 10.0
@@ -219,6 +225,27 @@ def excluded() -> dict[str, set[int]]:
     """
     marks = feedback()
     return {m: {b for b, v in marks.items() if m in v} for m in HIDE}
+
+
+def held(conn: sqlite3.Connection, folder: Path = APPROVED) -> set[int]:
+    """Candidates that came from an outside map and aren't approved yet."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE name = 'bench_candidate_sources'"
+    ).fetchone():
+        return set()
+    listed = {
+        r[0]
+        for r in conn.execute(
+            "SELECT bench_candidate_id FROM bench_candidate_sources "
+            "WHERE created_candidate = 1"
+        )
+    }
+    approved = {
+        int(i)
+        for f in (folder.glob("*.json") if folder.exists() else [])
+        for i in json.loads(f.read_text())["approved"]
+    }
+    return listed - approved
 
 
 def mark_stops(db: str = "data/benches.db") -> dict[str, int]:
