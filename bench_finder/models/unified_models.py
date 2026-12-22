@@ -584,6 +584,32 @@ class BenchCandidate(SQLModel, table=True):
         return f"<BenchCandidate(id={self.id}, provider_id='{self.provider_id}', source='{self.source}')>"
 
 
+class BenchCandidateSource(SQLModel, table=True):
+    """Provenance: one listing of a bench on an outside map (see import_listings)."""
+
+    __tablename__ = "bench_candidate_sources"
+    __table_args__ = (
+        UniqueConstraint("source", "external_id", name="uq_candidate_sources_listing"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    bench_candidate_id: int = Field(
+        foreign_key="bench_candidates.id", nullable=False, index=True
+    )
+    source: DataSource = Field(nullable=False)
+    external_id: str = Field(nullable=False)  # the listing's id on that map
+    source_url: str = Field(nullable=False)  # the map or list it was scraped from
+    listing_url: str | None = Field(default=None)  # the listing's own page
+    name: str | None = Field(default=None)
+    lat: float = Field(nullable=False)  # as listed, not the candidate's position
+    lng: float = Field(nullable=False)
+    distance_m: float = Field(nullable=False)  # from the candidate it belongs to
+    created_candidate: bool = Field(nullable=False)  # False: merged into a known one
+    raw: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
+    retrieved_at: datetime = Field(nullable=False)
+    imported_at: datetime = Field(default_factory=datetime.now)
+
+
 class ProcessedBench(SQLModel, table=True):
     """
     Processed bench - one per BenchCandidate.

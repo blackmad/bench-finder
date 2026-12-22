@@ -5,6 +5,10 @@ class DataSource(StrEnum):
     OSM = "OSM"
     BGT = "BGT"  # the city's street-furniture register (import_bgt)
     REPORT = "REPORT"  # a visitor's missing-bench report (bench_finder.reports)
+    # maps scraped to a snapshot file (import_listings)
+    DE_BUURT = "DE_BUURT"  # de-buurt.nl's buurtbankjes map
+    GOOGLE_LIST = "GOOGLE_LIST"  # a shared Google Maps list
+    ZONOPJEBAKKES = "ZONOPJEBAKKES"  # zonopjebakkes.nl
 
 
 class DetectionSource(StrEnum):
@@ -63,7 +67,9 @@ class ImageKind(StrEnum):
     AIMED = "aimed"  # perspective view aimed at the bench
     FRAMED = "framed"  # an aimed view framed by hand in the hero explorer
     SUGGESTED = "suggested"  # a Street View camera a visitor framed on the site
-    SCENIC = "scenic"  # a wide 4:3 view toward what the bench faces (bench_finder.scenic)
+    SCENIC = (
+        "scenic"  # a wide 4:3 view toward what the bench faces (bench_finder.scenic)
+    )
     PANO = "pano"  # raw panorama
     LEGACY = "legacy"  # pre-resurrection rows
 
