@@ -1,5 +1,7 @@
 import math
+import sqlite3
 
+from bench_finder import triangulate
 from bench_finder.triangulate import Ray, solve
 
 
@@ -40,3 +42,13 @@ def test_odd_ray_out_is_ignored():
     ]
     s = solve(rays)
     assert s and s["rays"] == 3 and s["of"] == 4
+
+
+def test_apply_leaves_approved_benches_where_they_are(tmp_path, monkeypatch):
+    rays = [_ray(-10, 0, 3, 4, "a"), _ray(10, -5, 3, 4, "b"), _ray(0, 15, 3, 4, "c")]
+    pins = {1: (52.37, 4.9), 2: (52.38, 4.9)}
+    monkeypatch.setattr(triangulate, "load_rays", lambda _: (pins, {1: rays, 2: rays}))
+    db = str(tmp_path / "t.db")
+    assert triangulate.apply(db, approved={1}) == {"written": 1}
+    got = sqlite3.connect(db).execute("SELECT bench_candidate_id FROM bench_positions")
+    assert got.fetchall() == [(2,)]
