@@ -3,12 +3,12 @@ from enum import StrEnum
 
 class DataSource(StrEnum):
     OSM = "OSM"
-    BGT = "BGT"  # the city's street-furniture register (import_bgt)
-    REPORT = "REPORT"  # a visitor's missing-bench report (bench_finder.reports)
     # maps scraped to a snapshot file (scrape_maps, import_listings)
     DE_BUURT = "DE_BUURT"  # de-buurt.nl's buurtbankjes map
     GOOGLE_LIST = "GOOGLE_LIST"  # a shared Google Maps list
     MAPILLARY = "MAPILLARY"  # Mapillary's own bench detections (mapillary_archive)
+    BGT = "BGT"  # the city's street-furniture register (import_bgt)
+    REPORT = "REPORT"  # a visitor's missing-bench report (bench_finder.reports)
 
 
 class DetectionSource(StrEnum):
