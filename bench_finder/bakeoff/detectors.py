@@ -313,6 +313,15 @@ class HFDetector(Detector):
         ]
 
 
+def _free_gpu_cache() -> None:
+    """Hand back the memory PyTorch keeps after a photo: on the Mac's GPU it otherwise
+    grows with every SAM 3 photo (3.7 GB in use, 29 GB held after ~2,000)."""
+    import torch
+
+    if torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+
+
 class Sam3Detector(Detector):
     """SAM 3 with the text prompt "bench" (Ultralytics ``SAM3SemanticPredictor``).
 
@@ -346,7 +355,7 @@ class Sam3Detector(Detector):
         boxes = res.boxes
         masks = getattr(res, "masks", None)
         polys = masks.xyn if masks is not None else [None] * len(boxes.conf.tolist())
-        return [
+        dets = [
             Det(
                 *map(float, xyxy),
                 conf=float(c),
@@ -360,6 +369,8 @@ class Sam3Detector(Detector):
                 boxes.xyxy.tolist(), boxes.conf.tolist(), polys, strict=True
             )
         ]
+        _free_gpu_cache()
+        return dets
 
 
 MODELS: dict[str, Detector] = {

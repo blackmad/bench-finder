@@ -1,8 +1,9 @@
 """Keep long model runs from filling the Mac's memory.
 
-SAM 3 on the Mac's GPU takes more memory with every photo and does not give it back
-(29 GB after about 2,000 photos on 2026-12-22, which ran the machine out of memory).
-A resumable job calls ``Guard.check()`` after each photo it has saved. Above the limit
+SAM 3 on the Mac's GPU held more memory with every photo (29 GB after about 2,000 on
+2026-12-22, which ran the machine out of memory). ``Sam3Detector`` now hands it back
+after each photo and stays near 8.5 GB; this is the safety net if something grows
+again. Don't set the limit under 10 GB: a fresh SAM 3.1 already needs 8 to 9. A resumable job calls ``Guard.check()`` after each photo it has saved. Above the limit
 the process replaces itself with a fresh copy of the same command, which frees
 everything, and the job carries on where it left off.
 
