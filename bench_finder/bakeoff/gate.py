@@ -28,7 +28,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from bench_finder.memory_guard import LIMIT_GB, Guard, footprint_gb
+from bench_finder.memory_guard import LIMIT_GB, Guard, lasting_gb
 
 
 TEST_AREA = "dacosta"
@@ -270,7 +270,7 @@ def export(
 
 
 def _stop_if_large(_trainer) -> None:
-    used = footprint_gb()
+    used = lasting_gb(LIMIT_GB)
     if used > LIMIT_GB:
         raise SystemExit(
             f"training is using {used:.1f} GB (limit {LIMIT_GB:g} GB): stopped; "

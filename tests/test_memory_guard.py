@@ -17,6 +17,13 @@ def test_stays_quiet_under_the_limit(monkeypatch):
     Guard(limit_gb=2).check()
 
 
+def test_ignores_a_momentary_jump(monkeypatch):
+    readings = iter([10.2, 7.4])
+    monkeypatch.setattr(memory_guard, "footprint_gb", lambda: next(readings))
+    monkeypatch.setattr(memory_guard, "RECHECK_S", 0)
+    Guard(limit_gb=10).check()
+
+
 def test_stops_when_a_restart_cannot_help(monkeypatch):
     monkeypatch.setattr(memory_guard, "footprint_gb", lambda: 3.0)
     with pytest.raises(SystemExit, match="would not help"):
@@ -34,6 +41,7 @@ def test_restart_carries_on_where_it_left_off(tmp_path):
         "from pathlib import Path\n"
         "from bench_finder import memory_guard as m\n"
         "m.MIN_PHOTOS = 2\n"
+        "m.RECHECK_S = 0\n"
         "f = Path(sys.argv[1])\n"
         "n = len(f.read_text()) if f.exists() else 0\n"
         "g = m.Guard(limit_gb=1)\n"

@@ -16,10 +16,21 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import time
 
 
 LIMIT_GB = float(os.getenv("BENCH_MEMORY_GB", "10"))
+RECHECK_S = 1.0  # SAM 3 can jump by 2-3 GB for a moment on one photo
 MIN_PHOTOS = 20  # over the limit sooner than this: restarting would not help
+
+
+def lasting_gb(limit_gb: float) -> float:
+    """The footprint, measured again after a moment if it is over ``limit_gb``."""
+    used = footprint_gb()
+    if used > limit_gb:
+        time.sleep(RECHECK_S)
+        used = min(used, footprint_gb())
+    return used
 
 
 def footprint_gb() -> float:
@@ -45,7 +56,7 @@ class Guard:
     def check(self) -> None:
         """Call when everything done so far is saved."""
         self.photos += 1
-        used = footprint_gb()
+        used = lasting_gb(self.limit_gb)
         if used <= self.limit_gb:
             return
         what = f"using {used:.1f} GB after {self.photos} photos (limit {self.limit_gb:g} GB)"
