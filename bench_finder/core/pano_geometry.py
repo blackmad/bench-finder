@@ -239,8 +239,9 @@ def apple_center_compass(heading_rad: float | None) -> float:
     return (travel_cw + 180.0) % 360.0
 
 
-def render_aimed_view(
-    equirect: np.ndarray,
+def aimed_view_maps(
+    width: int,
+    height: int,
     *,
     center_compass_deg: float,
     aim_bearing_deg: float,
@@ -249,24 +250,12 @@ def render_aimed_view(
     pitch_rad: float = 0.0,
     roll_rad: float = 0.0,
     tilt_deg: float = 0.0,
-) -> np.ndarray:
-    """Render a square rectilinear view from an equirectangular panorama.
+) -> tuple[np.ndarray, np.ndarray]:
+    """Panorama x and y pixel coordinates for each pixel of an aimed view.
 
-    ``tilt_deg`` > 0 points the virtual camera down by that much (the horizon
-    moves up the frame); 0 keeps the horizon at the vertical centre.
-
-    The virtual camera looks horizontally at compass bearing ``aim_bearing_deg``
-    (the horizon is at the vertical centre). ``pitch_rad`` / ``roll_rad`` are the
-    panorama's pose angles as streetlevel reports them (GPano PosePitch/PoseRoll):
-    the tilt of the capture rig. The view is levelled by applying the inverse, which
-    makes the horizon straight in the output. Verified on an Apple panorama with a
-    20 degree pose pitch (only the inverse levels it); Google uses the same fields.
-    Zero tilt is an exact no-op.
-
-    Args:
-        equirect: H x W x 3 uint8 image covering 360 x 180 degrees.
+    See :func:`render_aimed_view` for the parameters.
     """
-    h, w = equirect.shape[:2]
+    w, h = width, height
     c = (out_size - 1) / 2.0
     f = c / math.tan(math.radians(fov_deg) / 2.0)
 
@@ -304,6 +293,69 @@ def render_aimed_view(
     lat = np.arctan2(z, np.hypot(x, y))
     map_x = ((0.5 + az / (2 * math.pi)) * w - 0.5).astype(np.float32)
     map_y = ((0.5 - lat / math.pi) * h - 0.5).astype(np.float32)
+    return map_x, map_y
+
+
+def tiles_for_maps(
+    map_x: np.ndarray,
+    map_y: np.ndarray,
+    width: int,
+    height: int,
+    tile_width: int,
+    tile_height: int,
+) -> set[tuple[int, int]]:
+    """(column, row) of every panorama tile that bilinear sampling of the maps reads."""
+    # OpenCV rounds coordinates to 1/32 px and reads that pixel and the next one.
+    margin = 1 / 32
+    cols = max(1, math.ceil(width / tile_width))
+    used = [
+        (np.floor(map_y + dy).astype(np.int64) % height // tile_height) * cols
+        + np.floor(map_x + dx).astype(np.int64) % width // tile_width
+        for dx in (-margin, 1 + margin)
+        for dy in (-margin, 1 + margin)
+    ]
+    return {(int(i) % cols, int(i) // cols) for i in np.unique(np.stack(used))}
+
+
+def render_aimed_view(
+    equirect: np.ndarray,
+    *,
+    center_compass_deg: float,
+    aim_bearing_deg: float,
+    fov_deg: float,
+    out_size: int = OUTPUT_SIZE_PX,
+    pitch_rad: float = 0.0,
+    roll_rad: float = 0.0,
+    tilt_deg: float = 0.0,
+) -> np.ndarray:
+    """Render a square rectilinear view from an equirectangular panorama.
+
+    ``tilt_deg`` > 0 points the virtual camera down by that much (the horizon
+    moves up the frame); 0 keeps the horizon at the vertical centre.
+
+    The virtual camera looks horizontally at compass bearing ``aim_bearing_deg``
+    (the horizon is at the vertical centre). ``pitch_rad`` / ``roll_rad`` are the
+    panorama's pose angles as streetlevel reports them (GPano PosePitch/PoseRoll):
+    the tilt of the capture rig. The view is levelled by applying the inverse, which
+    makes the horizon straight in the output. Verified on an Apple panorama with a
+    20 degree pose pitch (only the inverse levels it); Google uses the same fields.
+    Zero tilt is an exact no-op.
+
+    Args:
+        equirect: H x W x 3 uint8 image covering 360 x 180 degrees.
+    """
+    h, w = equirect.shape[:2]
+    map_x, map_y = aimed_view_maps(
+        w,
+        h,
+        center_compass_deg=center_compass_deg,
+        aim_bearing_deg=aim_bearing_deg,
+        fov_deg=fov_deg,
+        out_size=out_size,
+        pitch_rad=pitch_rad,
+        roll_rad=roll_rad,
+        tilt_deg=tilt_deg,
+    )
     return cv2.remap(
         equirect,
         map_x,

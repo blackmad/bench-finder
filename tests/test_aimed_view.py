@@ -9,11 +9,13 @@ import pytest
 from bench_finder.core.pano_geometry import (
     FOV_MAX_DEG,
     FOV_MIN_DEG,
+    aimed_view_maps,
     apple_center_compass,
     choose_zoom,
     fov_for_distance,
     google_center_compass,
     render_aimed_view,
+    tiles_for_maps,
 )
 
 
@@ -220,3 +222,31 @@ def test_pose_tilt_is_levelled(aim):
     assert levelled.max() - levelled.min() <= 3  # straight horizon across the frame
     assert abs(levelled.mean() - 128) <= 3  # and at the vertical centre
     assert raw.max() - raw.min() > 6 or abs(raw.mean() - 128) > 6  # uncorrected is not
+
+
+# ------------------------------------------------------------- only the needed tiles
+
+
+@pytest.mark.parametrize("bearing", [0.0, 93.0, 180.0, 271.5])
+@pytest.mark.parametrize("fov", [FOV_MIN_DEG, FOV_MAX_DEG])
+def test_view_from_needed_tiles_matches_whole_panorama(bearing, fov):
+    """Blanking every tile the view doesn't read leaves the view unchanged."""
+    w, h, tile = 2048, 1024, 128
+    pano = np.random.default_rng(0).integers(1, 256, (h, w, 3), dtype=np.uint8)
+    view = {
+        "center_compass_deg": 0.0,
+        "aim_bearing_deg": bearing,
+        "fov_deg": fov,
+        "pitch_rad": 0.05,
+        "roll_rad": -0.03,
+    }
+    needed = tiles_for_maps(*aimed_view_maps(w, h, **view), w, h, tile, tile)
+    partial = np.zeros_like(pano)
+    for x, y in needed:
+        box = np.s_[y * tile : (y + 1) * tile, x * tile : (x + 1) * tile]
+        partial[box] = pano[box]
+
+    assert len(needed) < (w // tile) * (h // tile) / 2
+    np.testing.assert_array_equal(
+        render_aimed_view(partial, **view), render_aimed_view(pano, **view)
+    )
