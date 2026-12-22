@@ -158,7 +158,9 @@ def label(
 
         def run(p):
             b = yolo.predict(str(p), conf=floor, device=device, verbose=False)[0].boxes
-            return zip(b.conf.tolist(), b.xyxy.tolist(), strict=True)
+            found = list(zip(b.conf.tolist(), b.xyxy.tolist(), strict=True))
+            detectors.free_gpu_cache()
+            return found
     else:
         detectors.CONF_FLOOR = floor
         det = detectors.MODELS[model]
