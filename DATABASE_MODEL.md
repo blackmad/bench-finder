@@ -20,6 +20,7 @@ searches
         │     ├── detections (one per model run)
         │     │     └── detection_items (one per bounding box / polygon)
         │     └── image_annotations (label from a model or a human)
+        ├── bench_candidate_sources (one per listing on an outside map: provenance)
         ├── processed_benches (1:1; best_image_id, best_detection_id)
         ├── reverse_geocodes (1:1, street address)
         ├── bench_attributes (1:1; hero_image_id → images)
@@ -44,9 +45,17 @@ Columns: `id`, `query`, `start_lat`, `start_lng`, `search_radius`, `status` (pen
 
 A potential bench found during the search phase. The central table: most other tables hang off it.
 
-Columns: `id`, `search_id` → searches, `provider_id` (unique, nullable; the upstream id, e.g. OSM), `lat`, `lng`, `tags` (JSON), `source` (`OSM`), `external_id`, `confidence`, `status` (pending, image_download_done, detection_done; default `pending`), `created_at`.
+Columns: `id`, `search_id` → searches, `provider_id` (unique, nullable; the upstream id, e.g. OSM), `lat`, `lng`, `tags` (JSON), `source` (see `DataSource` in enums.py), `external_id`, `confidence`, `status` (pending, image_download_done, detection_done; default `pending`), `created_at`.
 
 Indexed: `search_id`, `(lat, lng)`, `source`, `external_id`, `status`, `provider_id` (unique).
+
+### bench_candidate_sources
+
+Provenance of scraped benches: one row per listing on an outside map, written by `bench_finder.import_listings` from a snapshot that `bench_finder.scrape_maps` saves. A listing that matched a known bench has a row too, so a bench keeps every map that lists it. Candidates from OSM, BGT and reports carry their origin in `bench_candidates.source` and `external_id` only.
+
+Columns: `id`, `bench_candidate_id` → bench_candidates, `source`, `external_id` (the listing's id on that map), `source_url` (the map), `listing_url` (the listing's own page), `name`, `lat`, `lng` (as listed), `distance_m` (from the candidate when imported), `created_candidate` (false: merged into a known bench), `raw` (JSON, the record as the map gave it), `retrieved_at`, `imported_at`.
+
+Indexed: `bench_candidate_id`, unique `(source, external_id)`.
 
 ### images
 
