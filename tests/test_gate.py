@@ -17,7 +17,7 @@ def test_usable_skips_photos_with_unsure_boxes():
 
 def test_yolo_label_is_normalised_and_clipped():
     assert gate.yolo_label([[-10, 50, 50, 100]], 100, 200) == (
-        "0 0.250000 0.375000 0.500000 0.250000"
+        "13 0.250000 0.375000 0.500000 0.250000"
     )
 
 
@@ -66,12 +66,15 @@ def test_export_leaves_out_opted_out_sites_gold_and_the_test_area(tmp_path):
     conn.execute("INSERT INTO image_annotations VALUES (5, 'oracle:x')")
     conn.commit()
     conn.close()
+    pytest.importorskip("ultralytics")
     out = tmp_path / "out"
-    out.mkdir()
+    (out / "dataset/labels/train").mkdir(parents=True)
+    (out / "dataset/labels/train/stale.txt").touch()
     (out / "dets_kvv_sam3.jsonl").write_text("")
     counts = gate.export(out, str(db), tmp_path, "kvv", limit=100)
     assert sum(counts.values()) == 1
     assert [p.name for p in (out / "dataset/labels").rglob("*.txt")] == ["aimed_1.txt"]
+    assert "13: bench" in (out / "dataset/data.yaml").read_text()
 
 
 def test_detect_refuses_to_mix_gates(tmp_path, monkeypatch):

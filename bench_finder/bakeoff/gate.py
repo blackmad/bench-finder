@@ -23,11 +23,13 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import shutil
 import sqlite3
 import time
 from collections import defaultdict
 from pathlib import Path
 
+from bench_finder.bakeoff.detectors import COCO_BENCH
 from bench_finder.memory_guard import LIMIT_GB, Guard, lasting_gb
 
 
@@ -37,6 +39,7 @@ NO_TRAINING = ("DE_BUURT",)  # de-buurt.nl opts out of AI training
 LABEL_MIN = 0.5  # a SAM 3 box at or above this is a bench
 CLEAR_MAX = 0.2  # boxes between CLEAR_MAX and LABEL_MIN: unsure, so skip the photo
 VAL_SHARE = 0.1
+VIEW_VAL_SHARE = 0.2  # of the street-view panoramas, whose benches are the small ones
 CELL_DEG = 0.005  # validation is split by ~400 m map cell, not by photo
 IOU = 0.3
 THRESHOLDS = (0.01, 0.02, 0.05, 0.1, 0.25, 0.5)
@@ -66,7 +69,7 @@ def yolo_label(boxes: list[list[float]], w: int, h: int) -> str:
         if x2 - x1 < 1 or y2 - y1 < 1:
             continue
         lines.append(
-            f"0 {(x1 + x2) / 2 / w:.6f} {(y1 + y2) / 2 / h:.6f} {(x2 - x1) / w:.6f} {(y2 - y1) / h:.6f}"
+            f"{COCO_BENCH} {(x1 + x2) / 2 / w:.6f} {(y1 + y2) / 2 / h:.6f} {(x2 - x1) / w:.6f} {(y2 - y1) / h:.6f}"
         )
     return "\n".join(lines)
 
@@ -157,7 +160,13 @@ def label(
         yolo = YOLO(model)
 
         def run(p):
-            b = yolo.predict(str(p), conf=floor, device=device, verbose=False)[0].boxes
+            b = yolo.predict(
+                str(p),
+                conf=floor,
+                classes=[COCO_BENCH],
+                device=device,
+                verbose=False,
+            )[0].boxes
             found = list(zip(b.conf.tolist(), b.xyxy.tolist(), strict=True))
             detectors.free_gpu_cache()
             return found
@@ -190,10 +199,15 @@ def load_dets(f: Path) -> dict[str, list]:
 def export(
     out: Path, db: str, images_root: Path, area: str, limit: int, seed: int = 5
 ) -> dict:
-    """Write a one-class YOLO dataset (images are symlinks, to save disk)."""
+    """Write a YOLO dataset (images are symlinks, to save disk). Benches keep COCO's
+    class number, so training starts from what the stock model knows about benches."""
     from PIL import Image
+    from ultralytics.utils import ASSETS, YAML
 
+    names = YAML.load(ASSETS.parent / "cfg/datasets/coco.yaml")["names"]
     ds = out / "dataset"
+    if ds.exists():
+        shutil.rmtree(ds)  # an earlier export; only links and labels
     for split in ("train", "val"):
         (ds / "images" / split).mkdir(parents=True, exist_ok=True)
         (ds / "labels" / split).mkdir(parents=True, exist_ok=True)
@@ -264,9 +278,12 @@ def export(
     for view, raw in load_dets(out / f"dets_{area}_sam3.jsonl").items():
         boxes = usable(raw)
         if boxes is not None:
-            put(f"sweep_{view}", view_dir(out, area) / f"{view}.jpg", boxes, "train")
+            pano = random.Random(view.rsplit("_", 1)[0])  # all views of one together
+            split = "val" if pano.random() < VIEW_VAL_SHARE else "train"
+            put(f"sweep_{view}", view_dir(out, area) / f"{view}.jpg", boxes, split)
     (ds / "data.yaml").write_text(
-        f"path: {ds.resolve()}\ntrain: images/train\nval: images/val\nnames:\n  0: bench\n"
+        f"path: {ds.resolve()}\ntrain: images/train\nval: images/val\nnames:\n"
+        + "".join(f"  {k}: {v}\n" for k, v in names.items())
     )
     return dict(n)
 
@@ -287,6 +304,7 @@ def train(
     batch: int,
     imgsz: int,
     device: str,
+    lr: float = 1e-4,
     resume: bool = False,
 ) -> None:
     from ultralytics import YOLO
@@ -309,7 +327,10 @@ def train(
         name=name,
         workers=2,
         exist_ok=True,
-        single_cls=True,
+        # Ultralytics' automatic choice (0.002) wrecked the stock model within an epoch.
+        optimizer="AdamW",
+        lr0=lr,
+        warmup_bias_lr=0.0,
         scale=0.7,  # sweep benches are smaller than the aimed photos'
         close_mosaic=2,
         plots=False,
@@ -343,8 +364,9 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=5000)
     ap.add_argument("--weights", default="models/yolo26m.pt")
     ap.add_argument("--epochs", type=int, default=8)
-    ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--imgsz", type=int, default=640)
+    ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--device", default="mps")
     ap.add_argument("--truth", type=Path)
     ap.add_argument("--resume", action="store_true", help="continue training")
@@ -356,7 +378,7 @@ def main() -> None:
     elif a.cmd == "export":
         print(export(a.out, a.db, a.images_root, a.area, a.limit))
     elif a.cmd == "train":
-        train(a.out, a.weights, a.epochs, a.batch, a.imgsz, a.device, a.resume)
+        train(a.out, a.weights, a.epochs, a.batch, a.imgsz, a.device, a.lr, a.resume)
     else:
         if not a.truth:
             ap.error("score needs --truth")
