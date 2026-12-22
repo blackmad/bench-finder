@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import itertools
 import json
 import math
@@ -40,6 +41,8 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
+from bench_finder import pano_cache
 
 AREAS = {
     # Kostverlorenvaart, southern stretch: Postjeswetering / Admiralengracht
@@ -218,7 +221,20 @@ def _bearing(heading: float, cx: float) -> float:
     return (heading + math.degrees(math.atan((cx - VIEW_PX / 2) / f))) % 360
 
 
+def _save_pano(jpeg: bytes, url: str, cache: Path) -> None:
+    """Keep a locally mirrored panorama at the width ``url`` asks for."""
+    width = int(pano_cache.URL.match(url)["size"])
+    im = Image.open(io.BytesIO(jpeg))
+    if im.width == width:
+        cache.write_bytes(jpeg)
+        return
+    im = im.convert("RGB").resize((width, width // 2), Image.Resampling.BOX)
+    im.save(cache, "JPEG", quality=92)
+
+
 async def _fetch(session, url: str, cache: Path) -> np.ndarray:
+    if not cache.exists() and (local := pano_cache.read_any(url)):
+        _save_pano(local, url, cache)
     if not cache.exists():
         for attempt in range(4):
             try:
