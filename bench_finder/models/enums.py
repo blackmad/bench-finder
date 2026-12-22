@@ -11,6 +11,7 @@ class DataSource(StrEnum):
     BGT = "BGT"  # the city's street-furniture register (import_bgt)
     REPORT = "REPORT"  # a visitor's missing-bench report (bench_finder.reports)
     SWEEP = "SWEEP"  # seen in the city's panoramas, checked by eye (bench_finder.sweep)
+    AERIAL = "AERIAL"  # seen in PDOK aerial photos, then in the city's panoramas (automatic gates)
 
 
 class DetectionSource(StrEnum):
