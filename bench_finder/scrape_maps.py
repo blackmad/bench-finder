@@ -19,11 +19,15 @@ import html
 import json
 import re
 import urllib.request
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from bench_finder.models.enums import DataSource
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 OUT = Path("data/listings")
