@@ -8,6 +8,7 @@ class DataSource(StrEnum):
     # maps scraped to a snapshot file (scrape_maps, import_listings)
     DE_BUURT = "DE_BUURT"  # de-buurt.nl's buurtbankjes map
     GOOGLE_LIST = "GOOGLE_LIST"  # a shared Google Maps list
+    MAPILLARY = "MAPILLARY"  # Mapillary's own bench detections (mapillary_archive)
 
 
 class DetectionSource(StrEnum):
