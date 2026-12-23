@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from bench_finder.coverage import CITY, parse_bbox
+from bench_finder.memory_guard import Guard
 
 
 MODEL_ID = "yolo11x-seg"
@@ -146,9 +147,10 @@ def main() -> None:
 
 def _detect(conn: sqlite3.Connection, rows: list, model_id: str, a) -> None:
     threshold = THRESHOLDS[model_id]
-    if model_id == "sam3":
-        from bench_finder.bakeoff.detectors import MODELS
+    from bench_finder.bakeoff.detectors import MODELS, free_gpu_cache
 
+    free_gpu_cache()  # whatever the last model held (yolo11x-seg: 9.7 GB)
+    if model_id == "sam3":
         sam = MODELS["sam3"]
         sam.load(Path(a.weights).parent, a.device)
         a.batch = 1
@@ -156,6 +158,8 @@ def _detect(conn: sqlite3.Connection, rows: list, model_id: str, a) -> None:
         from ultralytics import YOLO
 
         model = YOLO(a.weights)
+    # With --limit a restart would start counting again, so stop instead.
+    guard = Guard(can_restart=a.limit is None)
     t0, hits, done = time.time(), 0, 0
     for start in range(0, len(rows), a.batch):
         chunk = []
@@ -247,6 +251,9 @@ def _detect(conn: sqlite3.Connection, rows: list, model_id: str, a) -> None:
             )
             done += 1
         conn.commit()
+        if model_id != "sam3":  # Sam3Detector does this itself
+            free_gpu_cache()
+        guard.check()
         if (start // a.batch) % (50 if a.batch > 1 else 200) == 0:
             print(
                 f"{done}/{len(rows)} images, {hits} with target, {time.time() - t0:.0f}s",

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import itertools
 import json
 import math
@@ -40,6 +41,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
+from bench_finder import pano_cache
+from bench_finder.memory_guard import Guard
 
 AREAS = {
     # Kostverlorenvaart, southern stretch: Postjeswetering / Admiralengracht
@@ -62,7 +66,14 @@ SPOT_M = 4.0  # one panorama per spot (newest)
 HEADINGS = [0, 45, 90, 135, 180, 225, 270, 315]
 FOV = 60.0
 VIEW_PX = 1024
-YOLO_FLOOR = 0.10
+# The gate before SAM 3. On 1,200 Da Costa views (2026-12-22, bench_finder.bakeoff.gate)
+# yolo26x-seg at 0.02 passed 23% of the views and kept 113 of the 130 with a bench;
+# yolo11x-seg passing as many kept 93. YOLO26m fine-tuned on SAM 3's boxes found no more
+# benches than stock YOLO26m. ``confirm --sample 1`` skips the gate.
+GATE_WEIGHTS = "yolo26x-seg.pt"
+YOLO_FLOOR = 0.02
+# On the same views at 0.5: SAM 3.1 found 169 benches with 35 wrong boxes, SAM 3 166 with 33.
+SAM_MODEL = "sam3.1"
 SAM3_MIN = 0.5
 SAMPLE_ALL = 0.10  # share of panoramas whose every view SAM 3 checks (gate audit)
 MAX_RANGE_M = 30.0
@@ -214,7 +225,20 @@ def _bearing(heading: float, cx: float) -> float:
     return (heading + math.degrees(math.atan((cx - VIEW_PX / 2) / f))) % 360
 
 
+def _save_pano(jpeg: bytes, url: str, cache: Path) -> None:
+    """Keep a locally mirrored panorama at the width ``url`` asks for."""
+    width = int(pano_cache.URL.match(url)["size"])
+    im = Image.open(io.BytesIO(jpeg))
+    if im.width == width:
+        cache.write_bytes(jpeg)
+        return
+    im = im.convert("RGB").resize((width, width // 2), Image.Resampling.BOX)
+    im.save(cache, "JPEG", quality=92)
+
+
 async def _fetch(session, url: str, cache: Path) -> np.ndarray:
+    if not cache.exists() and (local := pano_cache.read_any(url)):
+        _save_pano(local, url, cache)
     if not cache.exists():
         for attempt in range(4):
             try:
@@ -240,9 +264,16 @@ def detect(area: str, device: str = "mps", limit: int | None = None) -> dict:
     eq.mkdir(exist_ok=True)
     ps = json.loads((d / "panos.json").read_text())
     out = d / "yolo.jsonl"
-    done = {json.loads(line)["pano"] for line in out.open()} if out.exists() else set()
+    rows = [json.loads(line) for line in out.open()] if out.exists() else []
+    old = {r.get("gate", "yolo11x-seg.pt") for r in rows} - {GATE_WEIGHTS}
+    if old:
+        raise SystemExit(
+            f"{out} was made with {', '.join(sorted(old))}: move it away to sweep {area} "
+            f"again with {GATE_WEIGHTS}"
+        )
+    done = {r["pano"] for r in rows}
     todo = [p for p in ps if p["id"] not in done][:limit]
-    model = YOLO("models/yolo11x-seg.pt")
+    model = YOLO(f"models/{GATE_WEIGHTS}")
     stats = {"panos": len(todo), "views": 0, "hits": 0}
     t0 = time.time()
 
@@ -292,7 +323,12 @@ def detect(area: str, device: str = "mps", limit: int | None = None) -> dict:
                         )
                         dets.append({"heading": h, "boxes": boxes})
                 with out.open("a") as f:
-                    f.write(json.dumps({"pano": p["id"], "dets": dets}) + "\n")
+                    f.write(
+                        json.dumps(
+                            {"pano": p["id"], "gate": GATE_WEIGHTS, "dets": dets}
+                        )
+                        + "\n"
+                    )
                 if (i + 1) % 100 == 0:
                     rate = (i + 1) / (time.time() - t0)
                     print(
@@ -313,18 +349,22 @@ def confirm(area: str, device: str = "mps", sample: float = SAMPLE_ALL) -> dict:
     ps = {p["id"]: p for p in json.loads((d / "panos.json").read_text())}
     yolo = {r["pano"]: r for r in map(json.loads, (d / "yolo.jsonl").open())}
     out = d / "sam3.jsonl"
-    done = (
-        {(r["pano"], r["heading"]) for r in map(json.loads, out.open())}
-        if out.exists()
-        else set()
-    )
+    rows = [json.loads(line) for line in out.open()] if out.exists() else []
+    old = {r.get("model", "sam3") for r in rows} - {SAM_MODEL}
+    if old:
+        raise SystemExit(
+            f"{out} was made with {', '.join(sorted(old))}: move it away to check {area} "
+            f"again with {SAM_MODEL}"
+        )
+    done = {(r["pano"], r["heading"]) for r in rows}
     rng = random.Random(7)
     audit = {pid for pid in sorted(yolo) if rng.random() < sample}
     jobs = [(pid, x["heading"]) for pid, r in yolo.items() for x in r["dets"]]
     jobs += [(pid, h) for pid in sorted(audit) for h in HEADINGS]
     jobs = sorted(set(jobs) - done)
-    sam = MODELS["sam3"]
+    sam = MODELS[SAM_MODEL]
     sam.load(Path("models"), device)
+    guard = Guard()
     t0 = time.time()
     n = 0
     for pid, h in jobs:
@@ -343,6 +383,7 @@ def confirm(area: str, device: str = "mps", sample: float = SAMPLE_ALL) -> dict:
         rec = {
             "pano": pid,
             "heading": h,
+            "model": SAM_MODEL,
             "audit": pid in audit,
             "boxes": [
                 (
@@ -354,6 +395,7 @@ def confirm(area: str, device: str = "mps", sample: float = SAMPLE_ALL) -> dict:
         }
         with out.open("a") as f:
             f.write(json.dumps(rec) + "\n")
+        guard.check()
         n += 1
         if n % 200 == 0:
             print(f"{n}/{len(jobs)} views, {n / (time.time() - t0):.2f}/s", flush=True)
@@ -792,13 +834,19 @@ def main() -> None:
     ap.add_argument("--area", default="kvv", choices=sorted(AREAS))
     ap.add_argument("--device", default="mps")
     ap.add_argument("--limit", type=int)
+    ap.add_argument(
+        "--sample",
+        type=float,
+        default=SAMPLE_ALL,
+        help="confirm: share of panoramas whose every view SAM checks (1 = no YOLO gate)",
+    )
     a = ap.parse_args()
     if a.cmd == "panos":
         print(panos(a.area))
     elif a.cmd == "detect":
         print(detect(a.area, a.device, a.limit))
     elif a.cmd == "confirm":
-        print(confirm(a.area, a.device))
+        print(confirm(a.area, a.device, a.sample))
     elif a.cmd == "cluster":
         print(cluster(a.area))
     elif a.cmd == "add":

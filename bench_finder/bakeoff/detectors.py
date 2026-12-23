@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from bench_finder.memory_guard import Guard
+
 
 logger = logging.getLogger(__name__)
 
@@ -311,6 +313,18 @@ class HFDetector(Detector):
         ]
 
 
+def free_gpu_cache() -> None:
+    """Hand back the memory PyTorch keeps after a photo: on the Mac's GPU it otherwise
+    grows with every photo (SAM 3: 3.7 GB in use, 29 GB held after ~2,000)."""
+    import gc
+
+    import torch
+
+    gc.collect()
+    if torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+
+
 class Sam3Detector(Detector):
     """SAM 3 with the text prompt "bench" (Ultralytics ``SAM3SemanticPredictor``).
 
@@ -344,7 +358,7 @@ class Sam3Detector(Detector):
         boxes = res.boxes
         masks = getattr(res, "masks", None)
         polys = masks.xyn if masks is not None else [None] * len(boxes.conf.tolist())
-        return [
+        dets = [
             Det(
                 *map(float, xyxy),
                 conf=float(c),
@@ -358,11 +372,14 @@ class Sam3Detector(Detector):
                 boxes.xyxy.tolist(), boxes.conf.tolist(), polys, strict=True
             )
         ]
+        free_gpu_cache()
+        return dets
 
 
 MODELS: dict[str, Detector] = {
     "yolo11n-seg": UltralyticsDetector("yolo11n-seg", "yolo11n-seg.pt"),
     "yolo11x-seg": UltralyticsDetector("yolo11x-seg", "yolo11x-seg.pt"),
+    "yolo26x-seg": UltralyticsDetector("yolo26x-seg", "yolo26x-seg.pt"),
     "yoloe": UltralyticsDetector("yoloe", "yoloe-11l-seg.pt", kind="yoloe"),
     "yolo-world": UltralyticsDetector("yolo-world", "yolov8x-worldv2.pt", kind="world"),
     "gdino": HFDetector("gdino", "IDEA-Research/grounding-dino-base", kind="gdino"),
@@ -371,6 +388,8 @@ MODELS: dict[str, Detector] = {
     ),
     "owlv2": HFDetector("owlv2", "google/owlv2-base-patch16-ensemble", kind="owlv2"),
     "sam3": Sam3Detector("sam3", "sam3.pt"),
+    # Gated separately on Hugging Face (facebook/sam3.1).
+    "sam3.1": Sam3Detector("sam3.1", "sam3.1_multiplex.pt"),
 }
 
 
@@ -396,6 +415,7 @@ def run_model(
     logger.info("%s: loading on %s, %d images to run", det.name, device, len(todo))
     det.load(weights_dir, device)
     (cache_dir / det.name).mkdir(parents=True, exist_ok=True)
+    guard = Guard()
     for n, image_id in enumerate(todo, 1):
         path = paths[image_id]
         with Image.open(path) as im:
@@ -412,6 +432,7 @@ def run_model(
             "dets": [d.__dict__ for d in dets],
         }
         cache_file(cache_dir, det.name, image_id).write_text(json.dumps(rec))
+        guard.check()
         if n % 50 == 0 or n == len(todo):
             logger.info("%s: %d/%d (%.2fs last)", det.name, n, len(todo), dt)
 
