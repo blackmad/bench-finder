@@ -84,3 +84,14 @@ def test_detect_refuses_to_mix_gates(tmp_path, monkeypatch):
     (tmp_path / "yolo.jsonl").write_text(json.dumps({"pano": "p", "dets": []}) + "\n")
     with pytest.raises(SystemExit, match="yolo11x-seg"):
         sweep.detect("dacosta")
+
+
+def test_confirm_refuses_results_of_another_sam_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(sweep, "area_dir", lambda area: tmp_path)
+    (tmp_path / "panos.json").write_text("[]")
+    (tmp_path / "yolo.jsonl").write_text("")
+    (tmp_path / "sam3.jsonl").write_text(
+        json.dumps({"pano": "p", "heading": 0, "boxes": []}) + "\n"
+    )
+    with pytest.raises(SystemExit, match="made with sam3:"):
+        sweep.confirm("dacosta")
