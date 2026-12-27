@@ -3033,7 +3033,7 @@ def classify_views(
     console.print(f"[green]Saved {ok} image(s)[/green], {failed} failed.")
 
 
-DEFAULT_BUDGET_GB = 11.538892498  # matches publish.build.DEFAULT_BUDGET_BYTES exactly
+DEFAULT_BUDGET_GB = 12.0  # matches publish.build.STORAGE_WARN_BYTES
 
 
 @app.command("publish")
@@ -3070,7 +3070,9 @@ def publish_command(
         None, "--workers", help="Image process-pool size"
     ),
     budget_gb: float = typer.Option(
-        DEFAULT_BUDGET_GB, "--budget-gb", help="Projected R2 storage budget"
+        DEFAULT_BUDGET_GB,
+        "--budget-gb",
+        help="Warn when projected R2 storage is over this (never stops the publish)",
     ),
     upload: bool = typer.Option(
         False, "--upload", help="Upload to R2 (needs R2_* env vars)"
@@ -3085,7 +3087,7 @@ def publish_command(
     from rich.table import Table
 
     from bench_finder.coverage import parse_boxes
-    from bench_finder.publish import CapacityError, publish, upload_dir
+    from bench_finder.publish import publish, upload_dir
 
     boxes = parse_boxes(bbox)
     box = None if boxes is None else boxes[0] if len(boxes) == 1 else boxes
@@ -3116,21 +3118,17 @@ def publish_command(
             "Site lead photo picks: "
             + ("not synced (using the last file)" if synced is None else str(synced))
         )
-    try:
-        result = publish(
-            db,
-            images_root,
-            out,
-            include_unclassified=unclassified or False,
-            limit=limit,
-            bbox=box,
-            gallery_size=gallery_size,
-            workers=workers,
-            budget_bytes=int(budget_gb * 1e9),
-        )
-        failure = None
-    except CapacityError as e:
-        result, failure = e.result, e  # type: ignore[attr-defined]
+    result = publish(
+        db,
+        images_root,
+        out,
+        include_unclassified=unclassified or False,
+        limit=limit,
+        bbox=box,
+        gallery_size=gallery_size,
+        workers=workers,
+        storage_warn_bytes=int(budget_gb * 1e9),
+    )
 
     table = Table(title=f"Publish summary ({result.out})")
     table.add_column("Item")
@@ -3148,12 +3146,11 @@ def publish_command(
     table.add_row("Image bytes", fmt(result.image_bytes))
     table.add_row("Total output", fmt(result.total_bytes))
     table.add_row("Projected total (all eligible)", fmt(result.projected_total_bytes))
-    table.add_row("Budget", f"{budget_gb:.1f} GB")
+    table.add_row("Storage warning at", f"{budget_gb:.1f} GB")
     table.add_row("Elapsed", f"{result.seconds:.1f}s")
     console.print(table)
-    if failure:
-        console.print(f"[bold red]CAPACITY GUARD FAILED:[/bold red] {failure}")
-        raise typer.Exit(2)
+    for warning in result.warnings:
+        console.print(f"[yellow]Size warning: {warning}[/yellow]")
 
     from bench_finder.whats_new import snapshot
 

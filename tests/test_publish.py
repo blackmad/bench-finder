@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from bench_finder.migrate import migrate
-from bench_finder.publish import CapacityError, check_capacity, publish, upload_dir
+from bench_finder.publish import publish, size_warnings, upload_dir
 from bench_finder.publish.build import (
     image_rank,
     parse_direction,
@@ -214,16 +214,18 @@ def test_limit_projects_full_size(world):
     assert res.projected_total_bytes == pytest.approx(res.total_bytes * 3, rel=0.01)
 
 
-def test_capacity_guard():
-    assert check_capacity(11_538_892_498, 1_112_413) == []
-    assert check_capacity(11_538_892_499, 1)  # one byte over the authorized total
-    assert check_capacity(1, 1_112_414)  # one byte over the authorized gzip limit
+def test_size_warnings():
+    assert size_warnings(10**9, 10**6) == []
+    assert len(size_warnings(10**12, 10**9)) == 2
 
 
-def test_capacity_guard_trips(world):
+def test_large_publish_only_warns(world):
     db, images, out = world
-    with pytest.raises(CapacityError, match="exceeds budget"):
-        publish(db, images, out, include_unclassified=True, workers=1, budget_bytes=100)
+    res = publish(
+        db, images, out, include_unclassified=True, workers=1, storage_warn_bytes=100
+    )
+    assert res.benches == 3 and (out / "manifest.json").is_file()
+    assert len(res.warnings) == 1 and "R2 storage" in res.warnings[0]
 
 
 class FakeS3:
@@ -669,7 +671,12 @@ def test_privacy_held_images_never_rank_or_publish(tmp_path):
     def img(iid, kind, bearing, **kw):
         name = f"{kind}_{iid}.jpg"
         Image.new("RGB", (64, 48)).save(tmp_path / name)
-        return {**_img(iid, bearing, **kw), "kind": kind, "filename": name, "filepath": name}
+        return {
+            **_img(iid, bearing, **kw),
+            "kind": kind,
+            "filename": name,
+            "filepath": name,
+        }
 
     crop = img(1, "aimed", 180.0, sam3=0.9, box=BOX)
     other = img(3, "aimed", 90.0, sam3=0.8, box=BOX)

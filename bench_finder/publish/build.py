@@ -51,9 +51,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 SCHEMA_VERSION = 1
-GEOJSON_GZ_LIMIT = 1_112_413  # exact 2026-12-27 bench-13393 batch need, authorized by David
-# R2's free tier is 10 GB; past it, $0.015/GB-month. Raised for Utrecht (2026-11-29).
-DEFAULT_BUDGET_BYTES = 11_538_892_498  # exact 2026-12-27 bench-13393 batch need, authorized by David
+# Past these sizes a publish prints a warning. They never stop it (owner, 2026-12-27).
+GEOJSON_GZ_WARN_BYTES = 1_200_000
+# R2 has no cap here: past the free 10 GB it costs $0.015/GB-month.
+STORAGE_WARN_BYTES = 12 * 10**9
 COORD_DECIMALS = 6
 
 _WINDS = [
@@ -61,10 +62,6 @@ _WINDS = [
     "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
 ]  # fmt: skip
 _WIND_DEG = {w: i * 22.5 for i, w in enumerate(_WINDS)}
-
-
-class CapacityError(RuntimeError):
-    """Projected output exceeds the free-tier budget or the GeoJSON size cap."""
 
 
 @dataclass
@@ -84,6 +81,7 @@ class PublishResult:
     projected_total_bytes: int = 0
     projected_geojson_gz_bytes: int = 0
     seconds: float = 0.0
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def total_bytes(self) -> int:
@@ -126,25 +124,25 @@ def _seats(value: Any) -> int | None:
     return n if 0 < n < 100 else None
 
 
-def check_capacity(
+def size_warnings(
     projected_total_bytes: int,
     projected_geojson_gz_bytes: int,
-    budget_bytes: int = DEFAULT_BUDGET_BYTES,
-    geojson_gz_limit: int = GEOJSON_GZ_LIMIT,
+    storage_warn_bytes: int = STORAGE_WARN_BYTES,
+    geojson_gz_warn_bytes: int = GEOJSON_GZ_WARN_BYTES,
 ) -> list[str]:
-    """Return human-readable violations (empty list = OK)."""
-    problems = []
-    if projected_total_bytes > budget_bytes:
-        problems.append(
-            f"projected R2 storage {projected_total_bytes / 1e9:.2f} GB exceeds budget "
-            f"{budget_bytes / 1e9:.2f} GB"
+    """Messages for sizes worth knowing about (empty list = none). Never an error."""
+    warnings = []
+    if projected_total_bytes > storage_warn_bytes:
+        warnings.append(
+            f"projected R2 storage is {projected_total_bytes / 1e9:.2f} GB, over "
+            f"{storage_warn_bytes / 1e9:.2f} GB"
         )
-    if projected_geojson_gz_bytes > geojson_gz_limit:
-        problems.append(
-            f"GeoJSON gzip size {projected_geojson_gz_bytes / 1e3:.0f} kB exceeds "
-            f"{geojson_gz_limit / 1e3:.0f} kB"
+    if projected_geojson_gz_bytes > geojson_gz_warn_bytes:
+        warnings.append(
+            f"GeoJSON gzip size is {projected_geojson_gz_bytes / 1e3:.0f} kB, over "
+            f"{geojson_gz_warn_bytes / 1e3:.0f} kB"
         )
-    return problems
+    return warnings
 
 
 # --------------------------------------------------------------------------- selection
@@ -934,10 +932,10 @@ def publish(
     bbox: Boxes | None = None,
     gallery_size: int = 4,
     workers: int | None = None,
-    budget_bytes: int = DEFAULT_BUDGET_BYTES,
+    storage_warn_bytes: int = STORAGE_WARN_BYTES,
     progress: Callable[[int, int], None] | None = None,
 ) -> PublishResult:
-    """Build the data set into ``out``. Raises ``CapacityError`` after writing if over budget."""
+    """Build the data set into ``out``. Large sizes only add to ``result.warnings``."""
     t0 = time.time()
     out, images_root = Path(out), Path(images_root)
     out.mkdir(parents=True, exist_ok=True)
@@ -1164,14 +1162,10 @@ def publish(
     res.projected_total_bytes = int(res.total_bytes * scale)
     res.projected_geojson_gz_bytes = int(gz * scale)
     res.seconds = time.time() - t0
-    problems = check_capacity(
-        res.projected_total_bytes, res.projected_geojson_gz_bytes, budget_bytes
+    res.warnings = size_warnings(
+        res.projected_total_bytes, res.projected_geojson_gz_bytes, storage_warn_bytes
     )
-    if problems:
-        err = CapacityError("; ".join(problems))
-        err.result = res  # type: ignore[attr-defined]
-        raise err
     return res
 
 
-__all__ = ["FORMATS", "CapacityError", "PublishResult", "check_capacity", "publish"]
+__all__ = ["FORMATS", "PublishResult", "publish", "size_warnings"]
