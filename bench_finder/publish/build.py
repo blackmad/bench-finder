@@ -51,11 +51,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 SCHEMA_VERSION = 1
-GEOJSON_GZ_LIMIT = (
-    900 * 1000
-)  # raised 2026-11-27 (was 500 kB; Amsterdam with BGT benches is ~710 kB)
+GEOJSON_GZ_LIMIT = 1_112_413  # exact 2026-12-27 bench-13393 batch need, authorized by David
 # R2's free tier is 10 GB; past it, $0.015/GB-month. Raised for Utrecht (2026-11-29).
-DEFAULT_BUDGET_BYTES = 11 * 10**9
+DEFAULT_BUDGET_BYTES = 11_538_892_498  # exact 2026-12-27 bench-13393 batch need, authorized by David
 COORD_DECIMALS = 6
 
 _WINDS = [
@@ -651,7 +649,13 @@ def _order_images(
     facing: float | None = None,
 ) -> tuple[list[dict], bool]:
     """(images, has_hero): ranked by ``image_rank``; a manually chosen hero leads."""
-    usable = [(i, p) for i in imgs if (p := _resolve(i, root))]
+    # Privacy holds are removed before every hero/gallery path, including an
+    # explicit, owner or model pick. Other held kinds only leave the extra slots.
+    usable = [
+        (i, p)
+        for i in imgs
+        if i.get("kind") not in NEVER_PUBLISH_KINDS and (p := _resolve(i, root))
+    ]
     ranked = [
         i
         for i, _ in sorted(
@@ -701,6 +705,7 @@ MAX_GALLERY_AGE_Y = 3
 # about 15 beat the lead, the rest lost the bench among cars and streets.
 HAND_KINDS = ("suggested",)
 HELD_KINDS = ("scenic",)  # shown only when picked
+NEVER_PUBLISH_KINDS = ("privacy_held",)  # removed before ranking and every pick
 
 
 def _year(img: dict) -> int | None:

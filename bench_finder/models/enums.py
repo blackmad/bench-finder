@@ -75,6 +75,7 @@ class ImageKind(StrEnum):
     )
     PANO = "pano"  # raw panorama
     LEGACY = "legacy"  # pre-resurrection rows
+    PRIVACY_HELD = "privacy_held"  # preserved capture withheld from every publish path
 
 
 class ImageSource(StrEnum):

@@ -215,9 +215,9 @@ def test_limit_projects_full_size(world):
 
 
 def test_capacity_guard():
-    assert check_capacity(1, 1) == []
-    assert check_capacity(12 * 10**9, 1)  # over the 11 GB default
-    assert check_capacity(1, 1_000_000)
+    assert check_capacity(11_538_892_498, 1_112_413) == []
+    assert check_capacity(11_538_892_499, 1)  # one byte over the authorized total
+    assert check_capacity(1, 1_112_414)  # one byte over the authorized gzip limit
 
 
 def test_capacity_guard_trips(world):
@@ -661,6 +661,39 @@ def test_suggested_view_takes_second_slot_and_leads_only_when_picked(tmp_path):
     scenic["picked"] = True  # chosen on the site
     out, _ = _order_images([other, scenic, lead], None, 4, tmp_path, 180.0)
     assert [i["id"] for i in out] == [3, 1, 2]
+
+
+def test_privacy_held_images_never_rank_or_publish(tmp_path):
+    from bench_finder.publish.build import _order_images
+
+    def img(iid, kind, bearing, **kw):
+        name = f"{kind}_{iid}.jpg"
+        Image.new("RGB", (64, 48)).save(tmp_path / name)
+        return {**_img(iid, bearing, **kw), "kind": kind, "filename": name, "filepath": name}
+
+    crop = img(1, "aimed", 180.0, sam3=0.9, box=BOX)
+    other = img(3, "aimed", 90.0, sam3=0.8, box=BOX)
+    held = img(2, "privacy_held", 180.0, sam3=0.99, box=BOX)
+
+    out, has_hero = _order_images([held, other, crop], 1, 4, tmp_path, 180.0)
+    assert has_hero and [i["id"] for i in out] == [1, 3]
+    out, has_hero = _order_images([held], None, 4, tmp_path, 180.0)
+    assert not out and not has_hero
+    out, has_hero = _order_images([held], 2, 4, tmp_path, 180.0)
+    assert not out and not has_hero  # even an explicit held hero is removed
+
+    held["picked"] = True
+    held["model_pick"] = True
+    out, has_hero = _order_images([held, crop], None, 4, tmp_path, 180.0)
+    assert has_hero and [i["id"] for i in out] == [1]
+    out, _ = _order_images([held, crop], 2, 4, tmp_path, 180.0)
+    assert [i["id"] for i in out] == [1]
+
+    # Existing aimed, suggested and scenic behavior is unchanged.
+    suggested = img(4, "suggested", 190.0)
+    scenic = img(5, "scenic", 185.0)
+    out, _ = _order_images([held, scenic, suggested, crop], 1, 4, tmp_path, 180.0)
+    assert [i["id"] for i in out] == [1, 4]
 
 
 def test_scenic_aim_turns_toward_the_facing():

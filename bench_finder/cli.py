@@ -3033,7 +3033,7 @@ def classify_views(
     console.print(f"[green]Saved {ok} image(s)[/green], {failed} failed.")
 
 
-DEFAULT_BUDGET_GB = 11.0  # matches publish.build.DEFAULT_BUDGET_BYTES
+DEFAULT_BUDGET_GB = 11.538892498  # matches publish.build.DEFAULT_BUDGET_BYTES exactly
 
 
 @app.command("publish")
