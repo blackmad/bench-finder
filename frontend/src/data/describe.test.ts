@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { lede } from "./describe"
+import { lede, seatText } from "./describe"
 import type { BenchDetail } from "./types"
 
 const bench = (extra: Partial<BenchDetail>): BenchDetail =>
@@ -41,9 +41,29 @@ describe("lede", () => {
     expect(lede(bench({}))).not.toContain("theirs")
   })
 
+  it("calls a picnic table a picnic table", () => {
+    const text = lede(
+      bench({ bench_type: "picnic", backrest: false, material: "wood" })
+    )
+    expect(text).toMatch(/^A wooden picnic table, seats three\./)
+    expect(text).not.toContain("backrest")
+  })
+
   it("credits the panorama sweep", () => {
     expect(lede(bench({ tags: { source: "panorama sweep" } }))).toMatch(
       /Spotted in the City of Amsterdam's street panoramas\.$/
     )
+  })
+})
+
+describe("seatText", () => {
+  it("names the seat", () => {
+    expect(seatText({ bench_type: "picnic", backrest: false })).toBe(
+      "Picnic table"
+    )
+    expect(seatText({ bench_type: "backless", backrest: false })).toBe(
+      "No backrest"
+    )
+    expect(seatText({ bench_type: null, backrest: null })).toBeNull()
   })
 })

@@ -24,7 +24,7 @@ export function caption(bench: BenchProps) {
       </span>
     )
   }
-  return seatText(bench.backrest) ?? "Seat not recorded"
+  return seatText(bench) ?? "Seat not recorded"
 }
 
 /** A photo tile on the rail: the view, its compass seal, the address. */

@@ -24,8 +24,14 @@ export const headline = (b: Pick<BenchProps, "address" | "id">): string =>
 export const cityName = (d: BenchDetail): string | null =>
   d.address_full.city?.replace(/^\d{4}\s?[A-Z]{2}\s+/, "").trim() || null
 
-export const seatText = (backrest: boolean | null): string | null =>
-  backrest === true ? "Backrest" : backrest === false ? "No backrest" : null
+/** The seat in a word or two; a picnic table is named, not faulted for its back. */
+export const seatText = (
+  b: Pick<BenchProps, "bench_type" | "backrest">
+): string | null => {
+  if (b.bench_type === "picnic") return "Picnic table"
+  if (b.backrest === null) return null
+  return b.backrest ? "Backrest" : "No backrest"
+}
 
 const NUMBERS = ["", "one", "two", "three", "four", "five", "six"]
 
@@ -42,15 +48,16 @@ export function bodySentence(d: BenchDetail): string {
     steel: "steel",
   }
   const mat = material ? (adj[material] ?? material) : null
+  const back =
+    d.backrest === true
+      ? " with a backrest"
+      : d.backrest === false
+        ? " without a backrest"
+        : ""
+  const thing = d.bench_type === "picnic" ? "picnic table" : `bench${back}`
   const parts: string[] = []
   parts.push(
-    `${mat ? `${/^[aeiou]/i.test(mat) ? "An" : "A"} ${mat}` : "A"} bench${
-      d.backrest === true
-        ? " with a backrest"
-        : d.backrest === false
-          ? " without a backrest"
-          : ""
-    }`
+    `${mat ? `${/^[aeiou]/i.test(mat) ? "An" : "A"} ${mat}` : "A"} ${thing}`
   )
   const seats = Number(t.seats)
   if (Number.isInteger(seats) && seats > 0) {
