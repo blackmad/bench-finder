@@ -28,7 +28,7 @@ export function Facts({
   photographed: string | null
 }) {
   const kind = facingKind(b)
-  const seat = seatText(b.backrest)
+  const seat = seatText(b)
   const looks = looksAt(b.faces_category)
   const build = [seat, b.material ? capital(b.material) : null]
     .filter(Boolean)

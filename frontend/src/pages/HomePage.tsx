@@ -28,7 +28,7 @@ import {
   passes,
   summary,
 } from "../data/filters"
-import { benchCount, useBenches } from "../data/hooks"
+import { benchCount, useBenches, useBenchIndex } from "../data/hooks"
 import { buildRows } from "../data/rows"
 import { useMe } from "../data/social"
 import type { BenchFeature } from "../data/types"
@@ -126,7 +126,12 @@ export default function HomePage() {
     () => new Map(benches.map((b) => [b.properties.id, b])),
     [benches]
   )
-  const selectedId = openId ?? hoverId
+  // Benches a few metres apart share one feature, led by one of them: a link
+  // to any of them must find that place, on the map and in the rail.
+  const placeById = useBenchIndex()
+  const openPlace = openId === null ? undefined : placeById.get(openId)
+  const openPlaceId = openPlace?.properties.id ?? openId
+  const selectedId = openPlaceId ?? hoverId
 
   const filters = useMemo(
     () => filtersFromParams(new URLSearchParams(spKey)),
@@ -224,14 +229,14 @@ export default function HomePage() {
   const stepBench = useCallback(
     (dir: 1 | -1) => {
       const ids = stepOrder.current
-      const i = openId === null ? -1 : ids.indexOf(openId)
+      const i = openPlaceId === null ? -1 : ids.indexOf(openPlaceId)
       const next = ids[i + dir]
       if (next !== undefined) openBench(next)
     },
-    [openId, openBench]
+    [openPlaceId, openBench]
   )
   const closeBench = useCallback(() => {
-    const id = openId
+    const id = openPlaceId
     setSp((prev) => {
       const next = new URLSearchParams(prev)
       next.delete("bench")
@@ -243,14 +248,14 @@ export default function HomePage() {
         ?.querySelector<HTMLElement>(`[data-id="${id}"]`)
         ?.scrollIntoView({ block: "nearest", inline: "nearest" })
     })
-  }, [setSp, openId])
+  }, [setSp, openPlaceId])
 
   // A bench opened from a link may be off the map: bring it into view once.
   const shownOpen = useRef<number | null>(null)
   const zoomToLinked = useRef(urlViewport === null && openId !== null)
   useEffect(() => {
     if (openId === null || !view || shownOpen.current === openId) return
-    const b = byId.get(openId)
+    const b = openPlace
     if (!b) return
     shownOpen.current = openId
     // A link with only `?bench=` (no map position) zooms in on the bench.
@@ -264,7 +269,7 @@ export default function HomePage() {
     } else if (!inBounds(b, view)) {
       setFlyTo({ center: b.geometry.coordinates, key: Date.now() })
     }
-  }, [openId, view, byId])
+  }, [openId, view, openPlace])
 
   const selectFromMap = useCallback(
     (id: number) => {
