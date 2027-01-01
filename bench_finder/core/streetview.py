@@ -36,6 +36,7 @@ PILImage.MAX_IMAGE_PIXELS = 300_000_000
 
 from streetlevel import lookaround  # noqa: E402
 from streetlevel import streetview as sl_streetview  # noqa: E402
+from streetlevel.util import download_files_async  # noqa: E402
 
 from bench_finder.config import GOOGLE_MAPS_API_KEY, IMAGES_DIR  # noqa: E402
 from bench_finder.core.indoor import IndoorFilter  # noqa: E402
@@ -44,6 +45,7 @@ from bench_finder.core.pano_geometry import (  # noqa: E402
     MIN_PANO_DISTANCE_M,
     OUTPUT_SIZE_PX,
     PanoCandidate,
+    aimed_view_maps,
     apple_center_compass,
     bearing_deg,
     ccw_to_cw_heading,
@@ -54,6 +56,7 @@ from bench_finder.core.pano_geometry import (  # noqa: E402
     haversine_m,
     render_aimed_view,
     select_views,
+    tiles_for_maps,
 )
 from bench_finder.models.enums import ImageKind, ImageSource  # noqa: E402
 from bench_finder.models.streetview_models import (  # noqa: E402
@@ -81,6 +84,13 @@ APPLE_FALLBACK_BELOW = 3
 APPLE_MAX_VIEWS = 2
 APPLE_ZOOM = 2
 JPEG_QUALITY = 90
+# Same headers as streetlevel sends for a whole panorama.
+GOOGLE_TILE_HEADERS = {
+    "Host": "streetviewpixels-pa.googleapis.com",
+    "Origin": "https://www.google.com",
+    "Referer": "https://www.google.com/",
+    "User-Agent": sl_streetview.streetview._tile_user_agent,
+}
 
 RETRYABLE_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError, OSError)
 
@@ -120,6 +130,26 @@ def _tiles_around(
 
 def _to_rgb_array(img: PILImage.Image) -> np.ndarray:
     return np.asarray(img.convert("RGB"))
+
+
+def _paste_tiles(
+    tiles: list[tuple[int, int, bytes]],
+    width: int,
+    height: int,
+    tile_width: int,
+    tile_height: int,
+) -> np.ndarray:
+    """Panorama array holding only the given (column, row, JPEG) tiles; the rest is black.
+
+    ``np.zeros`` pages take no memory until written, so the missing tiles are free.
+    """
+    pano = np.zeros((height, width, 3), dtype=np.uint8)
+    for col, row, blob in tiles:
+        x, y = col * tile_width, row * tile_height
+        with PILImage.open(io.BytesIO(blob)) as img:
+            tile = _to_rgb_array(img)[: height - y, : width - x]
+        pano[y : y + tile.shape[0], x : x + tile.shape[1]] = tile
+    return pano
 
 
 def _decode_faces(blobs: list[bytes]) -> list[PILImage.Image]:
@@ -339,6 +369,40 @@ class StreetViewClient:
     ) -> PILImage.Image:
         return await sl_streetview.get_panorama_async(pano, session, zoom=zoom)
 
+    @with_retries()
+    async def _download_google_tiles(
+        self,
+        pano: Any,
+        zoom: int,
+        view: dict[str, float],
+        session: ClientSession,
+    ) -> np.ndarray:
+        """The panorama with only the tiles that the aimed ``view`` reads.
+
+        A whole panorama is up to 16384x8192 px (over 1 GB while it is stitched and
+        converted), and an aimed view uses only a small part of it.
+        """
+        size, tile = pano.image_sizes[zoom], pano.tile_size
+        maps = await asyncio.to_thread(aimed_view_maps, size.x, size.y, **view)
+        needed = tiles_for_maps(*maps, size.x, size.y, tile.x, tile.y)
+        del maps
+        tiles = [
+            t
+            for t in sl_streetview.streetview._generate_tile_list(pano, zoom)
+            if (t.x, t.y) in needed
+        ]
+        blobs = await download_files_async(
+            [t.url for t in tiles], session=session, headers=GOOGLE_TILE_HEADERS
+        )
+        return await asyncio.to_thread(
+            _paste_tiles,
+            [(t.x, t.y, b) for t, b in zip(tiles, blobs, strict=True)],
+            size.x,
+            size.y,
+            tile.x,
+            tile.y,
+        )
+
     async def _render_google(
         self,
         cand: PanoCandidate,
@@ -371,19 +435,22 @@ class StreetViewClient:
 
             zoom = choose_zoom([s.x for s in pano.image_sizes], fov)
             state = self._get_state()
+            params = {
+                "center_compass_deg": google_center_compass(pano.heading),
+                "aim_bearing_deg": cand.bearing_deg,
+                "fov_deg": fov,
+                "pitch_rad": _wrap_angle(pano.pitch),
+                "roll_rad": _wrap_angle(pano.roll),
+            }
             async with state.pano_images:
-                equirect = await self._download_google_pano(pano, zoom, session)
-                arr = await asyncio.to_thread(_to_rgb_array, equirect)
-                view = await asyncio.to_thread(
-                    render_aimed_view,
-                    arr,
-                    center_compass_deg=google_center_compass(pano.heading),
-                    aim_bearing_deg=cand.bearing_deg,
-                    fov_deg=fov,
-                    pitch_rad=_wrap_angle(pano.pitch),
-                    roll_rad=_wrap_angle(pano.roll),
-                )
-                del arr, equirect  # the panorama is never kept
+                if getattr(pano, "tile_size", None) and not cand.is_third_party:
+                    arr = await self._download_google_tiles(pano, zoom, params, session)
+                else:
+                    equirect = await self._download_google_pano(pano, zoom, session)
+                    arr = await asyncio.to_thread(_to_rgb_array, equirect)
+                    del equirect
+                view = await asyncio.to_thread(render_aimed_view, arr, **params)
+                del arr  # the panorama is never kept
             return await self._finish_view(view, filepath, common)
         except Exception as e:
             logger.debug(f"Google view failed for {bench_id} pano {cand.pano_id}: {e}")
